@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+  <title id="title">AgentHub 产品主图</title>
+  <desc id="desc">左侧为 AgentHub 标志与口号，右侧为本机控制台的任务看板与审批门控示意</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17120e"/><stop offset="1" stop-color="#2a1d12"/></linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ffd58a"/><stop offset="1" stop-color="#e08a2f"/></linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#33261a"/><stop offset="1" stop-color="#241a12"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000" flood-opacity=".45"/></filter>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="18" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="1200" height="420" rx="28" fill="url(#bg)"/>
+  <circle cx="1090" cy="60" r="190" fill="#d98b32" opacity=".08" filter="url(#glow)"/>
+  <circle cx="80" cy="390" r="150" fill="#ffd58a" opacity=".06" filter="url(#glow)"/>
+  <g transform="translate(64 96)">
+    <rect width="54" height="54" rx="16" fill="url(#accent)"/>
+    <path d="M27 9c10 4 18 7 21 8v17c0 13-9 23-21 29-12-6-21-16-21-29V17c3-1 11-4 21-8Z" fill="#2a1c0e" opacity=".92"/>
+    <text x="86" y="44" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="46" font-weight="800" fill="#ffeed2">AgentHub</text>
+    <text x="88" y="92" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="22" fill="#e6c99c">让 AI Agent 在本机干活，危险操作先问你。</text>
+    <g font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15">
+      <rect x="0" y="124" width="128" height="36" rx="18" fill="#d98b32" opacity=".18" stroke="#d98b32"/><text x="18" y="147" fill="#ffd58a">本地优先</text>
+      <rect x="140" y="124" width="148" height="36" rx="18" fill="#d98b32" opacity=".18" stroke="#d98b32"/><text x="158" y="147" fill="#ffd58a">审批门控</text>
+      <rect x="300" y="124" width="148" height="36" rx="18" fill="#d98b32" opacity=".18" stroke="#d98b32"/><text x="318" y="147" fill="#ffd58a">全程留痕</text>
+    </g>
+  </g>
+  <g transform="translate(620 46)" filter="url(#shadow)">
+    <rect width="520" height="330" rx="18" fill="#1b1510" stroke="#5c432b"/>
+    <rect width="520" height="42" rx="18" fill="#2a2017"/>
+    <rect y="28" width="520" height="14" fill="#2a2017"/>
+    <g fill="#e6c99c" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="12"><circle cx="24" cy="21" r="5" fill="#e08a2f"/><circle cx="42" cy="21" r="5" fill="#8f6c42"/><circle cx="60" cy="21" r="5" fill="#5c432b"/><text x="84" y="26">127.0.0.1:8799</text></g>
+    <rect x="16" y="56" width="94" height="258" rx="12" fill="#241b13"/>
+    <g fill="#b89467" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13">
+      <text x="32" y="92">态势</text><text x="32" y="130" fill="#ffd58a">放行台</text><text x="32" y="168">会话</text><text x="32" y="206">任务</text><text x="32" y="244">规则</text><text x="32" y="282">设置</text>
+    </g>
+    <rect x="126" y="56" width="378" height="44" rx="10" fill="url(#card)"/>
+    <text x="146" y="84" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#ffeed2">放行台</text>
+    <rect x="430" y="68" width="60" height="22" rx="11" fill="#e08a2f" opacity=".2" stroke="#e08a2f"/><text x="442" y="83" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="12" fill="#ffd58a">待放行 2</text>
+    <g transform="translate(126 112)">
+      <rect width="378" height="88" rx="10" fill="#2b2016" stroke="#6b4d2d"/>
+      <rect x="14" y="16" width="56" height="22" rx="11" fill="#e08a2f"/><text x="24" y="31" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="12" font-weight="700" fill="#2a1c0e">高危</text>
+      <text x="84" y="32" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" fill="#ffeed2">Bash · rm -rf /srv/build</text>
+      <text x="16" y="62" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="12" fill="#b89467">来自 claude_code · 会话 #A91F</text>
+      <rect x="270" y="48" width="94" height="28" rx="8" fill="#e08a2f"/><text x="292" y="67" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#2a1c0e">人工放行</text>
+    </g>
+    <g transform="translate(126 212)">
+      <rect width="378" height="88" rx="10" fill="#2b2016" stroke="#6b4d2d"/>
+      <rect x="14" y="16" width="56" height="22" rx="11" fill="#76603f"/><text x="26" y="31" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="12" fill="#ffeed2">中危</text>
+      <text x="84" y="32" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" fill="#ffeed2">Write · D:\DevTools\hello.txt</text>
+      <text x="16" y="62" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="12" fill="#b89467">审批记忆命中：本会话允许</text>
+      <rect x="270" y="48" width="94" height="28" rx="8" fill="#76603f"/><text x="290" y="67" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" fill="#ffeed2">已放行</text>
+    </g>
+  </g>
+</svg>

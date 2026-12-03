@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420" role="img" aria-labelledby="title desc">
+  <title id="title">审批门控示意图</title>
+  <desc id="desc">低中高风险分层，高危操作进入人工放行台，并记录审计与审批记忆</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1c1610"/><stop offset="1" stop-color="#2c2015"/></linearGradient><linearGradient id="amber" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ffd58a"/><stop offset="1" stop-color="#d98b32"/></linearGradient></defs>
+  <rect width="800" height="420" rx="24" fill="url(#bg)"/>
+  <text x="44" y="62" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="28" font-weight="800" fill="#ffeed2">危险操作，先停一下</text>
+  <text x="44" y="94" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" fill="#c7a577">低危静默留痕 · 中危看记忆 · 高危永远人工确认</text>
+  <g transform="translate(44 126)" font-family="system-ui,-apple-system,'Segoe UI',sans-serif">
+    <g><rect width="216" height="86" rx="14" fill="#2b2016" stroke="#6b4d2d"/><rect x="16" y="16" width="64" height="24" rx="12" fill="#4f7a5c"/><text x="27" y="33" font-size="13" fill="#d8f0dd">低危</text><text x="16" y="66" font-size="14" fill="#ffeed2">只读命令 / 读文件</text></g>
+    <g transform="translate(232 0)"><rect width="216" height="86" rx="14" fill="#2b2016" stroke="#6b4d2d"/><rect x="16" y="16" width="64" height="24" rx="12" fill="#8a6b32"/><text x="27" y="33" font-size="13" fill="#ffe9c0">中危</text><text x="16" y="66" font-size="14" fill="#ffeed2">写文件 / 非只读命令</text></g>
+    <g transform="translate(464 0)"><rect width="248" height="86" rx="14" fill="#2b2016" stroke="#e08a2f"/><rect x="16" y="16" width="64" height="24" rx="12" fill="url(#amber)"/><text x="27" y="33" font-size="13" fill="#2a1c0e">高危</text><text x="16" y="66" font-size="14" fill="#ffeed2">rm -rf / format / reg</text></g>
+  </g>
+  <g transform="translate(44 250)" font-family="system-ui,-apple-system,'Segoe UI',sans-serif">
+    <rect width="712" height="124" rx="16" fill="#241a12" stroke="#5c432b"/>
+    <text x="24" y="36" font-size="17" font-weight="700" fill="#ffeed2">放行台 · Bash · rm -rf /srv/build</text>
+    <text x="24" y="66" font-size="13" fill="#b89467">请求来自 claude_code · 本会话 · 高危操作不允许永久放行</text>
+    <rect x="24" y="84" width="104" height="26" rx="8" fill="#e08a2f"/><text x="45" y="102" font-size="13" font-weight="700" fill="#2a1c0e">仅本次允许</text>
+    <rect x="140" y="84" width="104" height="26" rx="8" fill="#5c432b"/><text x="165" y="102" font-size="13" fill="#ffeed2">拒绝</text>
+    <text x="270" y="103" font-size="13" fill="#c7a577">判决 → 审计表 + WS 广播 + 审批记忆</text>
+  </g>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420" role="img" aria-labelledby="title desc">
+  <title id="title">任务看板示意图</title>
+  <desc id="desc">任务派发、会话续跑、暂停派发与最近目录记忆在同一看板完成</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1c1610"/><stop offset="1" stop-color="#2c2015"/></linearGradient></defs>
+  <rect width="800" height="420" rx="24" fill="url(#bg)"/>
+  <text x="44" y="62" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="28" font-weight="800" fill="#ffeed2">一个看板，管住所有会话</text>
+  <text x="44" y="94" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" fill="#c7a577">派发 / 续跑 / 暂停 / 过滤 / 导出，不用在多个终端之间来回切</text>
+  <g transform="translate(44 126)" font-family="system-ui,-apple-system,'Segoe UI',sans-serif">
+    <rect width="712" height="54" rx="12" fill="#2b2016" stroke="#6b4d2d"/>
+    <text x="20" y="34" font-size="14" fill="#ffeed2">新任务</text><rect x="86" y="14" width="360" height="26" rx="7" fill="#1b1510" stroke="#5c432b"/><text x="98" y="32" font-size="12" fill="#b89467">让 Agent 检查构建脚本并给出修复建议…</text>
+    <rect x="458" y="12" width="130" height="30" rx="8" fill="#e08a2f"/><text x="479" y="32" font-size="13" font-weight="700" fill="#2a1c0e">派发任务</text>
+    <rect x="600" y="12" width="94" height="30" rx="8" fill="#5c432b"/><text x="620" y="32" font-size="13" fill="#ffeed2">暂停派发</text>
+  </g>
+  <g transform="translate(44 202)" font-family="system-ui,-apple-system,'Segoe UI',sans-serif">
+    <g><rect width="224" height="172" rx="14" fill="#2b2016" stroke="#6b4d2d"/><rect x="16" y="16" width="54" height="22" rx="11" fill="#8a6b32"/><text x="26" y="32" font-size="12" fill="#ffe9c0">排队</text><text x="16" y="66" font-size="14" fill="#ffeed2">修复 CI 脚本</text><text x="16" y="94" font-size="12" fill="#b89467">claude_code · D:\DevTools</text><text x="16" y="126" font-size="12" fill="#b89467">最近路径一键回填</text></g>
+    <g transform="translate(240 0)"><rect width="224" height="172" rx="14" fill="#2b2016" stroke="#e08a2f"/><rect x="16" y="16" width="54" height="22" rx="11" fill="#e08a2f"/><text x="26" y="32" font-size="12" fill="#2a1c0e">运行</text><text x="16" y="66" font-size="14" fill="#ffeed2">整理会话归档</text><text x="16" y="94" font-size="12" fill="#b89467">codex · session #A91F</text><text x="16" y="126" font-size="12" fill="#b89467">实时事件流同步</text></g>
+    <g transform="translate(480 0)"><rect width="232" height="172" rx="14" fill="#2b2016" stroke="#6b4d2d"/><rect x="16" y="16" width="54" height="22" rx="11" fill="#4f7a5c"/><text x="26" y="32" font-size="12" fill="#d8f0dd">完成</text><text x="16" y="66" font-size="14" fill="#ffeed2">生成发布说明</text><text x="16" y="94" font-size="12" fill="#b89467">JSON / Markdown 导出</text><text x="16" y="126" font-size="12" fill="#b89467">通知任务完成</text></g>
+  </g>
+</svg>

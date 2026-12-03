@@ -1,13 +1,83 @@
-# AgentHub
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="AgentHub 本地优先 AI Agent 审批网关图标" width="112">
+</p>
 
-**本地优先的 AI Agent 统一托管与审批网关。** 把 Claude Code / Codex 等 ACP 代理的会话接入一个本地 Hub：统一任务看板、审批门控（含审批记忆）、审计留痕、通知与归档——数据全程不出本机。
+<h1 align="center">AgentHub</h1>
 
-- 核心运行时：Go 1.26+，纯 Go SQLite（WAL），零 C 工具链依赖
-- 接口：HTTP + WebSocket（默认 `127.0.0.1:8799`）；CLI 使用 daemon Bearer Token，浏览器使用短时会话令牌
-- 内嵌 Web 控制台：会话 / 审批队列 / 审批记忆 / 审计 / 事件流；长期令牌不注入 HTML，也不写入浏览器存储
-- 平台：Windows 首发(macOS/Linux 理论可用，未验证)
+<p align="center">
+  <strong>本地优先的 AI Agent 统一托管与审批网关。</strong><br>
+  让 Claude Code / Codex 等 ACP 代理在你的机器上干活，危险操作先问你，所有动作都留痕。
+</p>
 
-## 快速开始（开箱即用）
+<p align="center">
+  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go" alt="Go 1.26 或更高版本">
+  <img src="https://img.shields.io/badge/runtime-local%20first-FFB000" alt="本地优先运行时">
+  <img src="https://img.shields.io/badge/protocol-ACP-7C3AED" alt="支持 ACP 协议">
+  <img src="https://img.shields.io/badge/platform-Windows%20first-1E90FF" alt="Windows 首发">
+  <img src="https://img.shields.io/badge/license-MIT-2EA043" alt="MIT 许可">
+</p>
+
+<p align="center">
+  <img src="docs/assets/hero.svg" alt="AgentHub 产品主图：本地 daemon、放行台、任务看板与审批门控" width="900">
+</p>
+
+<p align="center">
+  <a href="#快速开始"><b>3 分钟上手</b></a> ·
+  <a href="#为什么是-agenthub"><b>为什么需要它</b></a> ·
+  <a href="#api-速览"><b>API 速览</b></a> ·
+  <a href="#常见问题"><b>常见问题</b></a>
+</p>
+
+---
+
+## 为什么是 AgentHub？
+
+Agent 很会干活：读代码、改文件、跑命令、续跑任务。问题是——**它到底改了什么？有没有先问过你？出事能不能倒查？**
+
+AgentHub 把这些答案收进一个本地控制台：
+
+- 🛡️ **高危操作一律拦下来**：`rm -rf`、`format`、`reg`、`-EncodedCommand`、管道执行、force push 等永不静默放行；
+- 🧠 **审批记忆少打扰**：低危被动留痕，中危先看记忆，高危每次人工确认；
+- 🗂️ **会话和任务不再散落**：统一看板里派发、续跑、暂停、过滤、导出；
+- 📡 **实时事件流**：判决、通知、规则变更通过 WebSocket 推送；
+- 🔒 **数据不出本机**：默认只监听 `127.0.0.1:8799`，SQLite WAL 存储，长期 Token 不注入 HTML；
+- 🤖 **多 Agent 接入**：Claude Code / Codex / opencode / hermes 通过 ACP 连接器汇入同一套门控。
+
+它更像给本机 Agent 装了一个「带刹车的值班室」：Agent 继续跑，你来决定什么时候踩油门。
+
+## 它能做什么？
+
+### 1. 审批门控：危险动作先停一下
+
+![AgentHub 审批风险分层示意图](docs/assets/feature-approval.svg)
+
+审批选项：`仅本次允许` / `本会话内允许` / `永久允许（需二次确认）` / `仅本次拒绝` / `永久拒绝（需二次确认）`。永久判决写入 `approval_memory`，按 `(agent_kind, tool, command_pattern)` 隔离；控制台可查询、编辑、过滤、导出与撤销。
+
+![AgentHub 放行台真实界面，展示高危审批卡片与放行操作](docs/assets/console-approval.png)
+
+### 2. 任务看板：派发、暂停、续跑一把抓
+
+![AgentHub 任务看板功能示意图](docs/assets/feature-board.svg)
+
+派发时可以选目录、看最近路径、暂停派发后排队等恢复；任务状态、错误原因和会话关联在同一行里看清。
+
+![AgentHub 任务看板真实界面，展示任务列表、派发表单与暂停状态](docs/assets/console-board.png)
+
+### 3. 会话中心：所有上下文都在本机
+
+会话列表按状态聚合，支持展开详情、续跑、分叉继续、JSON / Markdown 归档导出；疑似失联与托管会话会明确标注。
+
+![AgentHub 会话中心真实界面，展示会话列表与会话详情](docs/assets/console-sessions.png)
+
+### 4. 通知与审计：做完要告诉你，做过要留痕
+
+桌面通知、Service Worker 推送、飞书机器人、企业微信智能机器人 / 群机器人都能配；通知策略统一：高危审批与会话失败即时推送、任务完成可开关、30s 静默窗口、24h 去重。所有判决进入 `approval_history`，可按条件查询与导出。
+
+![AgentHub 本地优先架构示意图，展示 daemon、ACP 代理、SQLite 与审计留痕](docs/assets/feature-local.svg)
+
+![AgentHub 设置页真实界面，展示通知通道、会话保留期与安全登录状态](docs/assets/console-settings.png)
+
+## 快速开始
 
 ### 方式 A：下载预编译版（免装 Go）
 
@@ -53,7 +123,8 @@ go build -o agenthubd.exe ./cmd/agenthubd
 
 已有的明文 `<data>/token` 会在启动时自动迁移到 OS 凭据库并删除原文件；如迁移失败会保留原文件并告警。仅显式传入 `-legacy-token-file` 时才会继续写明文 Token 文件。可用 `AGENTHUB_KEYRING_SERVICE` 改变凭据库服务名（测试/多实例场景）。
 
-#### 企业微信通知：两种协议不要混用
+<details>
+<summary><b>企业微信通知：两种协议不要混用</b></summary>
 
 企业微信有两套互不相通的机器人协议，配置错会分别报 `93000: invalid webhook url` 或 `853000: invalid bot_id or secret`：
 
@@ -74,7 +145,9 @@ $env:AGENTHUB_WECOM_AIBOT_CHAT_TYPE = '1'   # 单聊
 # POST /api/notify/test   → {"channel":"wecom","ok":true}
 ```
 
-两个通道共用同一套通知策略：仅高危审批与会话失败即时推送、任务完成可开关、30s 静默窗口、24h 去重；`GET /api/notify/status` 的 `wecom_tail` 只回显 BotID 尾 6 位，Secret 永不外显。官方协议见 `developer.work.weixin.qq.com/document/path/101463`（限频 30 条/分、1000 条/小时，markdown 正文 ≤20480 字节）。
+两个通道共用同一套通知策略；`GET /api/notify/status` 的 `wecom_tail` 只回显 BotID 尾 6 位，Secret 永不外显。官方协议见 `developer.work.weixin.qq.com/document/path/101463`（限频 30 条/分、1000 条/小时，markdown 正文 ≤20480 字节）。
+
+</details>
 
 ### 接入真实 Agent（stdio 连接器）
 
@@ -100,8 +173,7 @@ $env:AGENTHUB_TOKEN = '<daemon token>'
 | 中危（写文件、非只读命令） | 未命中记忆则进审批队列 |
 | 高危（`rm -rf`、`format`、`reg`、`-EncodedCommand`、管道执行、force push…） | **一律拦截**，永不自动放行，不提供永久允许 |
 
-审批选项：`仅本次允许` / `本会话内允许` / `永久允许（需二次确认）` / `仅本次拒绝` / `永久拒绝（需二次确认）`。
-永久判决写入 `approval_memory`（键 `(agent_kind, tool, command_pattern)`），后续调用自动套用；控制台可查询、编辑、过滤、导出与撤销。记忆按 agent 类型隔离。
+审批选项和审批记忆如上所述。记忆按 agent 类型隔离，避免「Claude 的允许误伤 Codex」。
 
 ## API 速览
 
@@ -125,15 +197,18 @@ $env:AGENTHUB_TOKEN = '<daemon token>'
 
 除 `GET /healthz`、静态资源和登录入口外，API 与 WS 均需鉴权：CLI/connector 用 `Authorization: Bearer <daemon token>`（WS 也支持 `?token=`），浏览器用 bootstrap code 兑换得到的短时会话令牌。CSV 导出带 UTF-8 BOM，便于 Excel 正确识别中文。可重复提交的操作（审批判决、规则/记忆删除与编辑）支持 `Idempotency-Key`，配合 WS `lastSeq` 重放与事件去重处理断线重连；多个浏览器标签通过 `BroadcastChannel` 同步审批与规则变更。
 
-### 派发任务的工作目录
+<details>
+<summary><b>派发任务的工作目录怎么选？</b></summary>
 
 - **PC（Electron 桌面壳）**：点「选择目录…」弹系统原生目录选择框（`desktop/preload.js` 通过 `contextBridge` 暴露 `window.tarmac.pickDirectory()`，主进程 `ipcMain.handle("tarmac:pick-directory")` 调 `dialog.showOpenDialog`）。`nodeIntegration: false`、`contextIsolation: true` 不变。
 - **Web 端**：浏览器拿不到绝对路径，降级为服务端只读目录浏览器（盘符快捷按钮 → 子目录 → 上级目录 → 「使用此目录」）；也可直接在输入框手打。
 - 最近路径同时呈现在输入框的 `datalist` 下拉与「最近路径…」`<select>` 中；派发成功或选目录成功即写回 `recent_cwd.json`，刷新页面后自动预填第一条。
 
+</details>
+
 ## 架构
 
-```
+```text
 cmd/agenthubd          daemon：HTTP+WS、短时会话鉴权、OS keyring、内嵌控制台、保留期、通知
 cmd/agenthub-connect   stdio↔daemon 连接器（桥接真实 ACP agent）
 internal/acpclient     BaseAdapter（Claude Code / Codex）+ 审批门控 + SQLite 状态
@@ -143,6 +218,36 @@ desktop/preload.js     Electron contextBridge：原生目录选择框（PC 端�
 ```
 
 数据模型：`sessions` / `tool_calls` / `permission_requests` / `approval_history` / `approval_memory` / `notifications` / `migrations` 等。
+
+## 常见问题
+
+<details>
+<summary><b>浏览器为什么还要输入 bootstrap code？不能直接用 Token 吗？</b></summary>
+
+不能。长期 daemon Token 只给 CLI 和连接器用；浏览器拿到的是一次性 code 兑换的短时会话令牌，存在 `sessionStorage`，刷新即轮转、登出即撤销、daemon 重启即失效。这样即使页面被注入，也拿不到长期 Token。
+
+</details>
+
+<details>
+<summary><b>高危操作真的不能永久放行吗？</b></summary>
+
+不能。高危规则设计为「永不自动放行、不提供永久允许」。中危操作可以写入审批记忆，减少重复确认；记忆按 agent 类型隔离并可在控制台撤销。
+
+</details>
+
+<details>
+<summary><b>macOS / Linux 能用吗？</b></summary>
+
+代码理论上可跑，但当前只在 Windows 做过首发验证；PTY 内嵌终端等能力目前面向 Windows。未经平台验证前，请按「实验性支持」看待。
+
+</details>
+
+<details>
+<summary><b>数据会上传吗？</b></summary>
+
+不会。daemon 默认只监听 `127.0.0.1:8799`，会话、审计、审批记忆都在本机 SQLite；通知只在你显式配置 webhook / BotID 后外发对应消息。
+
+</details>
 
 ## 开发
 

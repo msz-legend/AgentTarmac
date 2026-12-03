@@ -1,7 +1,34 @@
-# AgentTarmac 桌面客户端（决策 D）
+<p align="center">
+  <img src="../docs/assets/logo.svg" alt="AgentHub 桌面客户端图标" width="96">
+</p>
 
-Electron 原生壳：确保本地 daemon 运行 → 拉起 opencode/hermes 常驻 connector → 打开统一任务看板窗口。
-控制台采用短时会话登录：壳自己拉起 daemon 时从 stdout 捕获一次性 bootstrap code，经 `/api/auth/session` 兑换 8h 浏览器会话；读到 daemon Token（legacy 文件或 `AGENTHUB_TOKEN`）时走 `/api/auth/refresh`。会话只写 `sessionStorage["agenthub.token"]`，长期 Token 不进入页面；两者都拿不到时显示登录表单。
+<h1 align="center">AgentHub 桌面客户端</h1>
+
+<p align="center">
+  <strong>一个双击就能用的本机 AI Agent 值班室。</strong><br>
+  Electron 壳负责拉起 daemon、接好连接器、打开控制台；你只管派任务和按放行。
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/electron-desktop-1E90FF?logo=electron" alt="Electron 桌面客户端">
+  <img src="https://img.shields.io/badge/setup-one%20command-FFB000" alt="一条命令启动">
+  <img src="https://img.shields.io/badge/auth-bootstrap%20code-7C3AED" alt="一次性登录码鉴权">
+  <img src="https://img.shields.io/badge/platform-Windows-1E90FF" alt="Windows 平台">
+</p>
+
+<p align="center">
+  <img src="../docs/assets/console-board.png" alt="AgentHub 桌面客户端打开后的任务看板界面" width="820">
+</p>
+
+## 它替你做了什么？
+
+- 🚀 **自动拉起 daemon**：优先连接已有的 `http://127.0.0.1:8799`；连不上就按配置找可执行文件并启动；
+- 🔑 **登录不用手粘 Token**：本壳自己拉起 daemon 时捕获一次性 bootstrap code，自动兑换 8h 浏览器会话；读到已有 daemon Token 时走 `/api/auth/refresh`；
+- 🔌 **接好常用 Agent 连接器**：仅在本壳自己拉起 daemon 时启动 opencode / hermes connector，避免与 `launcher\start.ps1` 重复拉进程；
+- 🗂️ **原生目录选择**：派发任务时用系统目录选择框，不用在浏览器里一层层点；
+- 🪟 **单实例窗口**：重复启动只聚焦已打开窗口；外链走系统浏览器；关闭窗口回收本壳拉起的 daemon / connector 子进程。
+
+> 会话只写 `sessionStorage["agenthub.token"]`；长期 daemon Token 不进入页面。
 
 ## 开发运行
 
@@ -23,11 +50,11 @@ npm start
 
 - 优先连接 `AGENTHUB_DAEMON_URL`（默认 `http://127.0.0.1:8799`）上已运行的 daemon；
 - 不可达时按顺序查找 `AGENTHUBD_PATH` → 仓库 `bin\agenthubd.exe` → 安装包内 `resources\bin\agenthubd.exe`，找到即拉起；
-- **数据目录策略**：`AGENTHUB_DATA` 环境变量 → 用户数据目录下 `AgentHub/data`（可通过其中遗留的 `token` 文件换取会话）。daemon Token 默认存放在 OS 凭据库，不再依赖明文文件；仅兼容仍在使用 `data/token` 的旧客户端时才需要 `-legacy-token-file`；
-- 仅当**本壳自己拉起** daemon 时才拉起 opencode/hermes connector（daemon 已在运行说明 `launcher\start.ps1` 已起好，避免重复进程）：
+- **数据目录策略**：`AGENTHUB_DATA` 环境变量 → 用户数据目录下 `AgentHub/data`。daemon Token 默认存放在 OS 凭据库，不再依赖明文文件；仅兼容仍在使用 `data/token` 的旧客户端时才需要 `-legacy-token-file`；
+- 仅当**本壳自己拉起** daemon 时才拉起 opencode / hermes connector（daemon 已在运行说明 `launcher\start.ps1` 已起好，避免重复进程）：
   - opencode：`AGENTHUB_OPENCODE_PATH` 或 `D:\DevTools\npm-global\node_modules\opencode-ai\bin\opencode.exe`，参数 `acp`；
   - hermes：`AGENTHUB_HERMES_PATH` 或 `%LOCALAPPDATA%\hermes\bin\hermes-acp.exe`，**无位置参数**（它本身就是 ACP stdio server），需设 `MSYS_NO_PATHCONV=1`；
-- 外链走系统浏览器；关闭窗口即退出并回收本壳拉起的 daemon/connector 子进程；
+- 外链走系统浏览器；关闭窗口即退出并回收本壳拉起的 daemon / connector 子进程；
 - 单实例：重复启动只会聚焦已打开窗口（`app.requestSingleInstanceLock()`）。
 
 ## 打包安装程序
@@ -69,7 +96,11 @@ npm run dist
 
 ## 已知边界
 
-- **opencode/hermes 会话依赖本机已安装的 CLI**：安装包不含这两个第三方 CLI，缺失时壳会跳过对应 connector 并在日志中说明；
+- **opencode / hermes 会话依赖本机已安装的 CLI**：安装包不含这两个第三方 CLI，缺失时壳会跳过对应 connector 并在日志中说明；
 - **旧版 hook 的 token 对齐**：daemon 现在默认把 Token 存入 OS 凭据库并移除明文 `data/token`。仍从 `data/token` 读取硬编码 Token 的 Claude Code / Codex hook 需要改用 `$AGENTHUB_TOKEN` / `-token`，或启动 daemon 时显式加 `-legacy-token-file`；桌面壳的控制台登录不依赖明文文件；
-- 从某些终端（如 DeepSeek Harness 会话）启动时，环境可能带 `ELECTRON_RUN_AS_NODE=1`，会使 Electron 二进制退化为纯 Node 并静默退出（exit 0）。桌面双击由 explorer.exe 启动不受影响；防御性入口见 `launcher\launch-native.vbs`。
+- 从某些终端（如 DeepSeek Harness 会话）启动时，环境可能带 `ELECTRON_RUN_AS_NODE=1`，会使 Electron 二进制退化为纯 Node 并静默退出（exit 0）。桌面双击由 explorer.exe 启动不受影响；防御性入口见 `launcher\launch-native.vbs`；
 - 自动更新（决策 F）依赖发布渠道与签名，规划于 M3（见 [docs/roadmap.md](../docs/roadmap.md)）；本地 v1 通过重打包更新。
+
+## 许可
+
+与仓库一致，MIT 许可，见 [LICENSE](../LICENSE)。

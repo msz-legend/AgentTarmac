@@ -3,8 +3,8 @@
 **本地优先的 AI Agent 统一托管与审批网关。** 把 Claude Code / Codex 等 ACP 代理的会话接入一个本地 Hub：统一任务看板、审批门控（含审批记忆）、审计留痕、通知与归档——数据全程不出本机。
 
 - 核心运行时：Go 1.26+，纯 Go SQLite（WAL），零 C 工具链依赖
-- 接口：HTTP + WebSocket（默认 `127.0.0.1:8799`，Bearer 鉴权）
-- 内嵌 Web 控制台：会话 / 审批队列 / 审批记忆 / 审计 / 事件流
+- 接口：HTTP + WebSocket（默认 `127.0.0.1:8799`）；CLI 使用 daemon Bearer Token，浏览器使用短时会话令牌
+- 内嵌 Web 控制台：会话 / 审批队列 / 审批记忆 / 审计 / 事件流；长期令牌不注入 HTML，也不写入浏览器存储
 - 平台：Windows 首发(macOS/Linux 理论可用，未验证)
 
 ## 快速开始（开箱即用）
@@ -14,28 +14,34 @@
 到 [Releases](../../releases) 下载 `AgentTarmac-vX.Y.Z-windows-amd64.zip`，解压后：
 
 ```powershell
-.\agenthubd.exe          # 首次运行自动生成 API Token 并写入 data\token
-# 打开控制台 http://127.0.0.1:8799/ 粘贴 Token
+.\agenthubd.exe
+# 控制台会打印一次性 bootstrap code；打开 http://127.0.0.1:8799/ 并输入该码
 ```
+
+首次启动会生成 daemon API Token 并存入操作系统凭据库（Windows 凭据管理器，服务名 `AgentHub`、用户 `api-token`），不再默认写出 `data\token`。控制台收到 bootstrap code 后兑换为浏览器会话令牌：会话令牌仅保存在 `sessionStorage`，8 小时内有效、24 小时绝对上限，刷新时轮转，退出登录即撤销；daemon 重启会使所有浏览器会话失效。
 
 ### 方式 B：源码构建（需 Go 1.26+）
 
 ```powershell
-# 1. 启动 daemon（首次运行自动生成 API Token 并写入 data\token）
+# 1. 启动 daemon（Token 存入 OS 凭据库，启动日志打印一次性 bootstrap code）
 go build -o agenthubd.exe ./cmd/agenthubd
 .\agenthubd.exe
 
-# 2. 打开控制台，粘贴 Token
+# 2. 打开控制台，输入启动日志中的 bootstrap code
 #    http://127.0.0.1:8799/
 ```
+
+控制台登录连续失败 5 次后按来源 IP 节流 15 分钟；响应同时带 `Retry-After` 与结构化错误，前端会显示本地化倒计时。
 
 可选参数：
 
 | 参数 | 默认 | 说明 |
 |------|------|------|
 | `-addr` | `127.0.0.1:8799` | 监听地址（默认仅回环） |
-| `-data` | `data` | SQLite 与 token 文件目录 |
-| `-token` / `$AGENTHUB_TOKEN` | 自动生成 | API Bearer Token |
+| `-data` | `data` | SQLite、审计、通知与状态文件目录（Token 默认不落盘） |
+| `-token` / `$AGENTHUB_TOKEN` | OS 凭据库或自动生成 | CLI/connector 使用的 daemon Bearer Token |
+| `-bootstrap-code` | 自动生成 | Web 控制台一次性登录码；打印在启动日志，不写入 HTML |
+| `-legacy-token-file` | `false` | 兼容旧客户端：额外把 daemon Token 写入 `<data>/token`（0600） |
 | `-retention-days` | `90` | 会话保留天数，`0` 关闭清理（决策 G） |
 | `-feishu-webhook` / `$AGENTHUB_FEISHU_WEBHOOK` | 空 | 飞书自定义机器人 webhook（决策 F） |
 | `-feishu-secret` / `$AGENTHUB_FEISHU_SECRET` | 空 | 飞书机器人加签密钥 |
@@ -44,6 +50,8 @@ go build -o agenthubd.exe ./cmd/agenthubd
 | `-wecom-aibot-chat-id` / `$AGENTHUB_WECOM_AIBOT_CHAT_ID` | 空 | 目标会话：单聊填 userid，群聊填 chatid |
 | `-wecom-aibot-chat-type` / `$AGENTHUB_WECOM_AIBOT_CHAT_TYPE` | `1` | `1`=单聊 / `2`=群聊 / `0`=省略字段 |
 | `-wecom-webhook` / `$AGENTHUB_WECOM_WEBHOOK` | 空 | 企微**群机器人**完整 Webhook URL（旧通道） |
+
+已有的明文 `<data>/token` 会在启动时自动迁移到 OS 凭据库并删除原文件；如迁移失败会保留原文件并告警。仅显式传入 `-legacy-token-file` 时才会继续写明文 Token 文件。可用 `AGENTHUB_KEYRING_SERVICE` 改变凭据库服务名（测试/多实例场景）。
 
 #### 企业微信通知：两种协议不要混用
 
@@ -73,8 +81,8 @@ $env:AGENTHUB_WECOM_AIBOT_CHAT_TYPE = '1'   # 单聊
 ```powershell
 go build -o agenthub-connect.exe ./cmd/agenthub-connect
 
-# 桥接 claude-code-acp（JSON-RPC over stdio → daemon）
-$env:AGENTHUB_TOKEN = (Get-Content data\token)
+# CLI/connector 使用 daemon Bearer Token：来自 -token、$AGENTHUB_TOKEN 或 OS 凭据库
+$env:AGENTHUB_TOKEN = '<daemon token>'
 .\agenthub-connect.exe npx -y @zed-industries/claude-code-acp
 ```
 
@@ -82,7 +90,7 @@ $env:AGENTHUB_TOKEN = (Get-Content data\token)
 
 ### 桌面客户端（Electron）
 
-见 [`desktop/README.md`](desktop/README.md)：`npm install && npm start` 自动拉起 daemon 并打开窗口。
+见 [`desktop/README.md`](desktop/README.md)：`npm install && npm start` 自动拉起 daemon，并用一次性 bootstrap code（或已有 daemon Token）自动兑换浏览器短时会话；无需手工粘贴长期 Token。
 
 ## 审批模型（决策 B/C）
 
@@ -93,19 +101,21 @@ $env:AGENTHUB_TOKEN = (Get-Content data\token)
 | 高危（`rm -rf`、`format`、`reg`、`-EncodedCommand`、管道执行、force push…） | **一律拦截**，永不自动放行，不提供永久允许 |
 
 审批选项：`仅本次允许` / `本会话内允许` / `永久允许（需二次确认）` / `仅本次拒绝` / `永久拒绝（需二次确认）`。
-永久判决写入 `approval_memory`（键 `(agent_kind, tool, command_pattern)`），后续调用自动套用；控制台可随时撤销。记忆按 agent 类型隔离。
+永久判决写入 `approval_memory`（键 `(agent_kind, tool, command_pattern)`），后续调用自动套用；控制台可查询、编辑、过滤、导出与撤销。记忆按 agent 类型隔离。
 
 ## API 速览
 
 | 端点 | 说明 |
 |------|------|
 | `GET /healthz` | 存活探针（免鉴权） |
-| `GET /` + `/ws` | Web 控制台 / 实时事件流 |
+| `POST /api/auth/session` · `POST /api/auth/refresh` · `POST /api/auth/logout` | 一次性 bootstrap code 兑换会话 / 轮转会话 / 退出登录 |
+| `GET /` + `/ws` | Web 控制台 / 实时事件流（WS 支持 `lastSeq` 增量回放） |
 | `POST /acp/frame` | 入站 ACP 帧 `{agentKind, method, params}` |
 | `POST /api/agent-requests` → `POST /api/agent-requests/{id}/response` | Hub→agent 命令总线（连接器消费） |
-| `GET/POST /api/permission-requests[/{id}/decision]` | 审批队列与判决（`confirm=true` 为二次确认） |
-| `GET /api/sessions` / `GET /api/sessions/{id}/export` | 会话列表 / 归档导出（决策 G） |
-| `GET/DELETE /api/approval-memory[/{id}]` | 审批记忆查询 / 撤销 |
+| `POST /api/permission-requests/{id}/decision` | 审批判决（`confirm=true` 为二次确认；支持 `Idempotency-Key`） |
+| `GET /api/sessions` / `GET /api/sessions/{id}/export` | 会话列表 / 归档导出（JSON、Markdown） |
+| `GET /api/rules` · `GET /api/rules/export` · `PUT/DELETE /api/rules/{id}` | 审批规则查询 / CSV 导出 / 编辑 / 删除（支持过滤与幂等） |
+| `GET /api/approval-memory` · `GET /api/approval-memory/export` · `PUT/DELETE /api/approval-memory/{id}` | 审批记忆查询 / CSV 导出 / 编辑 / 删除（支持过滤与幂等） |
 | `GET /api/approvals` / `GET /api/notifications` | 判决审计 / 通知记录 |
 | `GET /api/notify/status` / `POST /api/notify/test` | 通知通道状态 / 外发测试（企微·飞书） |
 | `POST /api/tasks` · `POST /api/sessions/{id}/continue` | 任务派发 / 会话续跑 |
@@ -113,7 +123,7 @@ $env:AGENTHUB_TOKEN = (Get-Content data\token)
 | `GET /api/fs/roots` · `GET /api/fs/list?path=` | 服务端只读目录浏览（Web 端选目录降级路径） |
 | `GET /api/fs/recent` · `POST /api/fs/recent` | 最近工作目录记忆（最多 8 条，落盘 `<data>/recent_cwd.json`） |
 
-全部鉴权路由需 `Authorization: Bearer <token>`（WS 支持 `?token=`）。
+除 `GET /healthz`、静态资源和登录入口外，API 与 WS 均需鉴权：CLI/connector 用 `Authorization: Bearer <daemon token>`（WS 也支持 `?token=`），浏览器用 bootstrap code 兑换得到的短时会话令牌。CSV 导出带 UTF-8 BOM，便于 Excel 正确识别中文。可重复提交的操作（审批判决、规则/记忆删除与编辑）支持 `Idempotency-Key`，配合 WS `lastSeq` 重放与事件去重处理断线重连；多个浏览器标签通过 `BroadcastChannel` 同步审批与规则变更。
 
 ### 派发任务的工作目录
 
@@ -124,15 +134,15 @@ $env:AGENTHUB_TOKEN = (Get-Content data\token)
 ## 架构
 
 ```
-cmd/agenthubd          daemon：HTTP+WS、鉴权、内嵌控制台、保留期、通知
+cmd/agenthubd          daemon：HTTP+WS、短时会话鉴权、OS keyring、内嵌控制台、保留期、通知
 cmd/agenthub-connect   stdio↔daemon 连接器（桥接真实 ACP agent）
-internal/acpclient     BaseAdapter（Claude Code / Codex）+ 审批门控 + SQLite 7 表
+internal/acpclient     BaseAdapter（Claude Code / Codex）+ 审批门控 + SQLite 状态
 internal/server        Bridge（适配器注册/帧分发/WS 广播）+ Web + 飞书 / 企微 + fsbrowser
 internal/connector     JSON-RPC over stdio 协议层（含进程内假 agent 集成测试）
 desktop/preload.js     Electron contextBridge：原生目录选择框（PC 端）
 ```
 
-数据模型：`sessions` / `tool_calls` / `permission_requests` / `approval_history` / `approval_memory` / `notifications` / `migrations`。
+数据模型：`sessions` / `tool_calls` / `permission_requests` / `approval_history` / `approval_memory` / `notifications` / `migrations` 等。
 
 ## 开发
 

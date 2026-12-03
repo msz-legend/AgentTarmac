@@ -35,8 +35,11 @@ func TestWebConsoleServed(t *testing.T) {
 			t.Errorf("console page missing %q", want)
 		}
 	}
-	if !strings.Contains(page, `"token":"`) {
-		t.Error("BOOT injection did not carry the API token")
+	if strings.Contains(page, `"token":"`+testToken) {
+		t.Error("BOOT injection leaked the long-lived daemon token to the browser")
+	}
+	if !strings.Contains(page, "authOverlay") {
+		t.Error("console page missing local login overlay")
 	}
 	if strings.Contains(page, "/*__BOOT__*/null") {
 		t.Error("BOOT placeholder not replaced")

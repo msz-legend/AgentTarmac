@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,11 +59,12 @@ type BaseAdapter struct {
 	store *Store
 	sink  Sink
 
-	mu       sync.Mutex
-	sessions map[string]*sessionState
-	pending  map[string]*pendingPermission
-	waiters  map[string]chan Decision // requestUID → parked hook intake
-	frameSeq uint64
+	mu               sync.Mutex
+	sessions         map[string]*sessionState
+	pending          map[string]*pendingPermission
+	waiters          map[string][]chan Decision // requestUID → parked hook intakes
+	deadlineResolved map[string]bool            // requestUID → timeout audit already written
+	frameSeq         uint64
 }
 
 // sessionState is the in-memory projection of one hosted session. The DB row
@@ -101,12 +104,13 @@ func NewBaseAdapter(kind string, store *Store, sink Sink) (*BaseAdapter, error) 
 		sink = NopSink{}
 	}
 	return &BaseAdapter{
-		kind:     kind,
-		store:    store,
-		sink:     sink,
-		sessions: map[string]*sessionState{},
-		pending:  map[string]*pendingPermission{},
-		waiters:  map[string]chan Decision{},
+		kind:             kind,
+		store:            store,
+		sink:             sink,
+		sessions:         map[string]*sessionState{},
+		pending:          map[string]*pendingPermission{},
+		waiters:          map[string][]chan Decision{},
+		deadlineResolved: map[string]bool{},
 	}, nil
 }
 
@@ -129,6 +133,8 @@ func (a *BaseAdapter) Finalize() error {
 	defer a.mu.Unlock()
 	a.sessions = map[string]*sessionState{}
 	a.pending = map[string]*pendingPermission{}
+	a.waiters = map[string][]chan Decision{}
+	a.deadlineResolved = map[string]bool{}
 	return nil
 }
 
@@ -193,8 +199,9 @@ func (h HookIntake) AgentKindOr(def string) string {
 }
 
 // IntakeTimeout bounds how long a hook waits for a human verdict before the
-// Hub fails closed (PRD F3: the hub-hook default is 2 minutes).
-const IntakeTimeout = 2 * time.Minute
+// Hub fails closed (PRD F3; a human approval commonly takes longer than a
+// tool's default 2-minute hook deadline, so the daemon waits 10 minutes).
+const IntakeTimeout = 10 * time.Minute
 
 // IntakeToolCall is the shared synchronous decision path for hooks
 // (PRD F3: CC PreToolUse / Codex PermissionRequest). It registers the tool
@@ -232,7 +239,11 @@ func (a *BaseAdapter) IntakeToolCall(ctx context.Context, in HookIntake, deadlin
 
 	toolCallID := in.ToolUseID
 	if toolCallID == "" {
-		toolCallID = "hook_" + mustRandomHex4()
+		// A single Claude/Codex tool_use can produce more than one PreToolUse
+		// intake (permission check + execution check). Deriving a stable id
+		// from the tool identity lets handleToolCall's replay path share one
+		// approval instead of creating duplicate permission cards.
+		toolCallID = stableHookToolCallID(in.SessionID, tool, in.ArgsDigest, in.Cwd)
 	}
 	rawInput := map[string]string{}
 	if in.Command != "" {
@@ -280,11 +291,21 @@ func (a *BaseAdapter) IntakeToolCall(ctx context.Context, in HookIntake, deadlin
 		return TimedOutDecision(), "", fmt.Errorf("gate returned no request id")
 	}
 	a.mu.Lock()
-	a.waiters[gate.RequestID] = ch
+	a.waiters[gate.RequestID] = append(a.waiters[gate.RequestID], ch)
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
-		delete(a.waiters, gate.RequestID)
+		rest := a.waiters[gate.RequestID][:0]
+		for _, other := range a.waiters[gate.RequestID] {
+			if other != ch {
+				rest = append(rest, other)
+			}
+		}
+		if len(rest) == 0 {
+			delete(a.waiters, gate.RequestID)
+		} else {
+			a.waiters[gate.RequestID] = rest
+		}
 		a.mu.Unlock()
 	}()
 
@@ -295,18 +316,52 @@ func (a *BaseAdapter) IntakeToolCall(ctx context.Context, in HookIntake, deadlin
 		return dec, gate.RequestID, nil
 	case <-timer.C:
 		// Fail closed (PRD F3): record the timeout in the audit trail and
-		// resolve the request as unavailable.
+		// resolve the request as unavailable. Multiple hook intakes can share
+		// one replayed request, so audit and resolve exactly once.
 		dec := TimedOutDecision()
-		_ = a.store.ResolvePermissionRequest(context.Background(), a.pendingDBID(gate.RequestID), OutcomeRejected, "")
-		_ = a.store.InsertApproval(context.Background(), &ApprovalRecord{
-			SessionID: in.SessionID,
-			Decision:  "deny", DecisionBy: DecidedByTimeout,
-			Notes: "hook intake timed out after " + deadline.String(),
-		})
+		a.mu.Lock()
+		first := !a.deadlineResolved[gate.RequestID]
+		if first {
+			a.deadlineResolved[gate.RequestID] = true
+		}
+		a.mu.Unlock()
+		if first {
+			_ = a.store.ResolvePermissionRequest(context.Background(), a.pendingDBID(gate.RequestID), OutcomeRejected, "")
+			_ = a.store.InsertApproval(context.Background(), &ApprovalRecord{
+				SessionID: in.SessionID,
+				Decision:  "deny", DecisionBy: DecidedByTimeout,
+				Notes: "hook intake timed out after " + deadline.String(),
+			})
+		}
 		return dec, gate.RequestID, nil
 	case <-ctx.Done():
 		return TimedOutDecision(), gate.RequestID, ctx.Err()
 	}
+}
+
+// stableHookToolCallID gives repeated hook intakes for the same logical tool
+// call a shared id, so the gate's replay path can reuse the pending verdict.
+// ArgsDigest is the raw PreToolUse digest; cwd disambiguates parallel tasks.
+func stableHookToolCallID(sessionID, tool, argsDigest, cwd string) string {
+	argsDigest = normalizeHookKeyPath(argsDigest)
+	cwd = normalizeHookKeyPath(cwd)
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(sessionID))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(tool))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(argsDigest))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(cwd))
+	return "hook_" + strconv.FormatUint(h.Sum64(), 16)
+}
+
+// normalizeHookKeyPath canonicalises Windows/JSON path spellings so an ACP
+// frame and a hook intake for the same tool call derive the same id.
+func normalizeHookKeyPath(s string) string {
+	s = strings.ReplaceAll(s, `\\`, "/")
+	s = strings.ReplaceAll(s, `\`, "/")
+	return s
 }
 
 // pendingDBID resolves the row id of a pending request (timeout bookkeeping).
@@ -445,11 +500,7 @@ func (a *BaseAdapter) handleSessionPrompt(rawMsg json.RawMessage) (json.RawMessa
 	}
 	// PRD F7: the first prompt becomes the session title (UI display).
 	if state.sess.Title == "" && payload.Prompt != "" {
-		title := payload.Prompt
-		if len(title) > 80 {
-			title = title[:80]
-		}
-		state.sess.Title = title
+		state.sess.Title = truncateRunes(payload.Prompt, 80)
 	}
 	if err := a.store.UpdateSession(ctx, state.sess); err != nil {
 		return nil, err
@@ -507,33 +558,85 @@ func (a *BaseAdapter) handleToolCall(rawMsg json.RawMessage) (json.RawMessage, e
 	if existing, ok := state.toolCalls[payload.ToolCallID]; ok {
 		// Idempotent replay: report the recorded state instead of failing.
 		// Fresh calls report the gate action (auto_allowed / ...); replays
-		// report the current lifecycle state.
-		outcome := existing.ToolStatus
-		var requestUID string
-		if existing.ToolStatus == ToolPending {
-			outcome = "pending_approval"
+		// report the current lifecycle state. Only replay when the tool and
+		// target match; a later legitimate tool call with the same synthetic
+		// id (same session/tool/cwd/pattern) must still reach the gate.
+		sameTarget := strings.EqualFold(existing.ToolName, payload.ToolName) &&
+			normalizeHookKeyPath(extractFilePath(json.RawMessage(existing.RawInput))) == normalizeHookKeyPath(extractFilePath(payload.ToolRawInput))
+		if !sameTarget {
+			delete(state.toolCalls, payload.ToolCallID)
+		} else {
+			outcome := existing.ToolStatus
+			var requestUID string
+			var decision Decision
+			if existing.ToolStatus == ToolPending {
+				outcome = "pending_approval"
+				for _, p := range a.pending {
+					if p.ToolCallDBID == existing.ID {
+						requestUID = p.RequestUID
+						break
+					}
+				}
+			} else {
+				switch existing.ToolStatus {
+				case ToolApproved, ToolCompleted:
+					decision = AllowOnceDecision()
+				case ToolRejected, ToolFailed:
+					decision = RejectDecision("tool call already rejected")
+				}
+			}
+			result := map[string]any{
+				"toolCallId":     payload.ToolCallID,
+				"outcome":        outcome,
+				"risk":           existing.Risk,
+				"commandPattern": CommandPattern(existing.ToolName, json.RawMessage(existing.RawInput)),
+				"replay":         true,
+				"decision":       decision,
+			}
+			if requestUID != "" {
+				result["requestId"] = requestUID
+			}
+			return mustJSON(result), nil
+		}
+	}
+
+	risk := ClassifyRisk(payload.ToolName, payload.ToolKind, payload.ToolRawInput)
+	pattern := CommandPattern(payload.ToolName, payload.ToolRawInput)
+
+	// Cross-entry dedupe: Claude can emit both an ACP tool_call frame and a
+	// PreToolUse hook intake for one tool_use. Their tool call ids differ, so
+	// the replay branch above cannot see the sibling. While the first call is
+	// still pending, steer the second to the SAME permission request instead
+	// of raising a duplicate approval card. A terminal record is intentionally
+	// ignored: a later legitimate write to the same path must reach the gate.
+	target := normalizeHookKeyPath(extractFilePath(payload.ToolRawInput))
+	if target != "" {
+		for _, existing := range state.toolCalls {
+			if existing == nil || existing.ToolStatus != ToolPending ||
+				!strings.EqualFold(existing.ToolName, payload.ToolName) ||
+				normalizeHookKeyPath(extractFilePath(json.RawMessage(existing.RawInput))) != target {
+				continue
+			}
+			var requestUID string
 			for _, p := range a.pending {
 				if p.ToolCallDBID == existing.ID {
 					requestUID = p.RequestUID
 					break
 				}
 			}
+			if requestUID == "" {
+				continue
+			}
+			return mustJSON(map[string]any{
+				"toolCallId":     payload.ToolCallID,
+				"outcome":        "pending_approval",
+				"requestId":      requestUID,
+				"risk":           existing.Risk,
+				"commandPattern": pattern,
+				"replay":         true,
+			}), nil
 		}
-		result := map[string]any{
-			"toolCallId":     payload.ToolCallID,
-			"outcome":        outcome,
-			"risk":           existing.Risk,
-			"commandPattern": CommandPattern(existing.ToolName, json.RawMessage(existing.RawInput)),
-			"replay":         true,
-		}
-		if requestUID != "" {
-			result["requestId"] = requestUID
-		}
-		return mustJSON(result), nil
 	}
-
-	risk := ClassifyRisk(payload.ToolName, payload.ToolKind, payload.ToolRawInput)
-	pattern := CommandPattern(payload.ToolName, payload.ToolRawInput)
 
 	tc := &ToolCall{
 		SessionID:       state.sess.ID,
@@ -1120,7 +1223,7 @@ func (a *BaseAdapter) resolvePendingLocked(ctx context.Context, p *pendingPermis
 	// Deliver the verdict to a waiting hook intake (POST /api/hook/intake),
 	// if one is parked on this request. The spec Decision uses the frozen
 	// outcome vocabulary.
-	if ch, ok := a.waiters[p.RequestUID]; ok {
+	for _, ch := range a.waiters[p.RequestUID] {
 		d := RejectDecision(dec.Note)
 		if allow {
 			d = AllowOnceDecision()
@@ -1137,6 +1240,7 @@ func (a *BaseAdapter) resolvePendingLocked(ctx context.Context, p *pendingPermis
 		default:
 		}
 	}
+	delete(a.waiters, p.RequestUID)
 	return PermissionResolution{
 		RequestID: p.RequestUID,
 		Outcome:   outcome,
@@ -1158,7 +1262,12 @@ const answerCap = 32 * 1024
 // appendAnswer appends one streamed chunk / result line to the session's
 // answer attribute, rune-safe under answerCap. Once the cap is reached a
 // truncation marker is appended once and further chunks are dropped.
-func appendAnswer(cur, chunk string) string {
+//
+// delta marks an intra-message stream fragment (ACP agent_message_chunk): those
+// must be concatenated verbatim, because the agent splits words across chunks
+// ("P" + "ONG"). A non-delta chunk is a complete message or a final result
+// line, which starts on its own line.
+func appendAnswer(cur, chunk string, delta bool) string {
 	if len(cur) >= answerCap {
 		if strings.HasSuffix(cur, "…(截断)") {
 			return cur
@@ -1166,7 +1275,7 @@ func appendAnswer(cur, chunk string) string {
 		return truncateRunes(cur, answerCap) + "…(截断)"
 	}
 	next := cur
-	if next != "" {
+	if next != "" && !delta {
 		next += "\n"
 	}
 	next += chunk
@@ -1323,6 +1432,7 @@ func (a *BaseAdapter) handleSessionUpdate(rawMsg json.RawMessage) (json.RawMessa
 		Plan           string          `json:"plan"`
 		Error          string          `json:"error"`
 		AgentSessionID string          `json:"agentSessionId"` // session control C-1: the agent's real id
+		ContentDelta   bool            `json:"contentDelta"`   // stream fragment, continue the current message
 	}
 	if err := json.Unmarshal(rawMsg, &payload); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal session/update: %w", err)
@@ -1368,7 +1478,7 @@ func (a *BaseAdapter) handleSessionUpdate(rawMsg json.RawMessage) (json.RawMessa
 	// session attribute; capped rune-safe at 32KB). Plan text is not part of
 	// the answer.
 	if payload.Content != "" {
-		state.sess.Answer = appendAnswer(state.sess.Answer, payload.Content)
+		state.sess.Answer = appendAnswer(state.sess.Answer, payload.Content, payload.ContentDelta)
 	}
 	// Record the agent's real session id (session control C-1: runners report
 	// it via the init/session_configured line; native resume targets it).
@@ -1513,4 +1623,14 @@ func mustJSON(v any) json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 	return raw
+}
+
+// extractFilePath extracts the file path from a rawInput JSON message.
+// Returns "" if no file_path field is present.
+func extractFilePath(rawInput json.RawMessage) string {
+	var m map[string]string
+	if json.Unmarshal(rawInput, &m) != nil {
+		return ""
+	}
+	return m["file_path"]
 }

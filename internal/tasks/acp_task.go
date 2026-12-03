@@ -343,7 +343,9 @@ func (p *acpPump) handleUpdate(raw json.RawMessage) {
 		if text == "" {
 			return
 		}
-		p.dispatchUpdate("running", text, "")
+		// A chunk is an intra-message fragment, not a whole message: the
+		// adapter must concatenate it verbatim so "P" + "ONG" stays "PONG".
+		p.dispatchUpdateDelta("running", text)
 	case "plan":
 		if len(up.Plan) == 0 {
 			return
@@ -375,6 +377,16 @@ func (p *acpPump) handleUpdate(raw json.RawMessage) {
 
 // dispatchUpdate forwards one translated session/update to the Hub pipeline.
 func (p *acpPump) dispatchUpdate(status, content, plan string) {
+	p.dispatchUpdateFrame(status, content, plan, false)
+}
+
+// dispatchUpdateDelta forwards a stream fragment that continues the current
+// message rather than starting a new one.
+func (p *acpPump) dispatchUpdateDelta(status, content string) {
+	p.dispatchUpdateFrame(status, content, "", true)
+}
+
+func (p *acpPump) dispatchUpdateFrame(status, content, plan string, delta bool) {
 	params := map[string]any{"sessionId": p.hubSess}
 	if status != "" {
 		params["status"] = status
@@ -384,6 +396,9 @@ func (p *acpPump) dispatchUpdate(status, content, plan string) {
 	}
 	if plan != "" {
 		params["plan"] = plan
+	}
+	if delta {
+		params["contentDelta"] = true
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {

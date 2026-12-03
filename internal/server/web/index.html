@@ -32,6 +32,12 @@ body{
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:disabled{cursor:not-allowed;opacity:.42}
 :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.id-more{position:relative;flex:0 0 auto}
+.id-more>summary{cursor:pointer;padding:2px 7px;border:1px solid var(--line);border-radius:6px;color:var(--muted);font-size:12px}
+.id-more>summary:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.id-more-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:210px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.id-more-menu .id-full{display:block;max-width:280px;overflow-wrap:anywhere;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.kb-hint{margin-top:6px;color:var(--muted);font-size:12px}
 
 .app{display:grid;grid-template-rows:var(--top) 1fr var(--bottom);height:100vh;height:100dvh}
 
@@ -154,6 +160,14 @@ h1{font-size:19px;font-weight:650;letter-spacing:-.025em;margin:0 0 4px}
   color:var(--ink);
 }
 .strip-meta{color:var(--muted);font-size:11.5px;font-family:var(--mono)}
+.strip-context{margin-top:9px;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:rgba(255,255,255,.015)}
+.strip-label{color:var(--faint);font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.strip-context-line{margin-top:3px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.strip-recent{margin:3px 0 0;padding-left:15px;color:var(--muted);font-size:11.5px;line-height:1.55}
+.opt-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.opt-chip{font-family:var(--mono);font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:2px 6px;background:var(--surface2)}
+.opt-chip.allow{border-color:#3d5c4b;color:var(--green)}
+.opt-chip.reject{border-color:#5c3530;color:var(--red)}
 .dec-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:11px}
 .dec{
   border:1px solid var(--line);border-radius:8px;padding:9px 10px;text-align:left;
@@ -196,6 +210,9 @@ h1{font-size:19px;font-weight:650;letter-spacing:-.025em;margin:0 0 4px}
 .rule-row:last-child{border-bottom:0}
 .rule-key{font-family:var(--mono);font-size:12px;background:#171310;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
 .rule-meta{color:var(--muted);font-size:11.5px}
+.rule-actions{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.filter-input{background:var(--surface2);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:7px 10px;font-size:12px;min-width:140px}
+.empty-inline{padding:10px 16px;color:var(--muted);font-size:12px}
 
 /* settings */
 .srow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 16px;border-bottom:1px solid var(--line)}
@@ -234,6 +251,9 @@ h1{font-size:19px;font-weight:650;letter-spacing:-.025em;margin:0 0 4px}
 .modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
 .modal-title{font-size:16px;font-weight:650;letter-spacing:-.02em}
 .modal-body{font-size:13px;color:var(--muted);margin-bottom:14px}
+.auth-modal{max-width:420px}
+.auth-modal input{width:100%;margin-bottom:10px;box-sizing:border-box;text-transform:uppercase;letter-spacing:.08em}
+.auth-error{min-height:18px;color:var(--red);font-size:12px;margin-bottom:8px}
 .frame-form input[type="text"]{
   background:#171310;border:1px solid var(--line);border-radius:8px;
   color:var(--ink);font:inherit;font-size:13px;padding:9px 10px;
@@ -254,6 +274,18 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
 .btn:hover{border-color:var(--faint)}
 .btn.primary{background:var(--red);border-color:var(--red);color:#1c1714}
 .btn.primary:hover{filter:brightness(1.08)}
+
+/* PM-REVIEW 2026-11-17: explicit paused state, task filter and flash target */
+.pause-banner{
+  display:flex;align-items:center;gap:10px;margin:0 16px 12px;padding:9px 12px;
+  border:1px solid var(--amber-dim);border-radius:8px;background:rgba(224,164,88,.08);
+  color:var(--amber);font-size:13px;
+}
+.task-filter{display:flex;align-items:center;gap:6px;margin-left:auto}
+.task-filter select,.srow-ctrl select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;font-size:12px}
+.row.flash{animation:rowFlash 1.6s ease-out}
+@keyframes rowFlash{0%,30%{background:rgba(224,164,88,.20)}100%{background:transparent}}
+button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed}
 
 /* toast */
 .toast-wrap{position:fixed;right:18px;bottom:calc(var(--bottom) + 14px);display:flex;flex-direction:column;gap:8px;z-index:60;justify-items:end}
@@ -291,6 +323,15 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
   .srow-notify{flex-direction:column;align-items:stretch;gap:9px}
   .srow-notify .grow{flex:none}
   .srow-notify .srow-ctrl{justify-content:flex-start}
+  .task-filter{width:100%;margin-left:0;flex-wrap:wrap}
+  .task-filter select{flex:1 1 140px;min-width:0}
+  .view-head{flex-wrap:wrap;gap:10px}
+  .view-head > .seg,.view-head > .btn{margin-left:0 !important}
+  .pause-banner{margin:0 0 12px;flex-wrap:wrap}
+  #termBar{flex-wrap:wrap}
+  #termContainer{height:calc(100vh - 210px) !important}
+  .row{flex-wrap:wrap}
+  .row .grow{flex:1 1 100%}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
 </style>
@@ -372,6 +413,7 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
           <div>
             <h1 data-i18n="desk.title">放行台</h1>
             <p class="sub" data-i18n="desk.sub">本机所有 Agent 的权限请求汇到一处。键盘 1–4 决策，全程不需要鼠标。</p>
+            <div class="kb-hint" data-i18n="desk.keys">快捷键仅在此页生效：↑/j 上一条、↓/k 下一条、1 放行一次、2 会话内放行、3 永久放行、4 拒绝。</div>
           </div>
         </div>
         <div id="queue"></div>
@@ -414,6 +456,7 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
           <div id="termBar" style="display:flex;gap:8px;padding:8px 12px;background:var(--surface2);border-bottom:1px solid var(--line)">
             <span class="panel-title" data-i18n="term.session">会话：</span>
             <span id="termSession" style="font-family:var(--mono);font-size:12px;color:var(--amber)" data-no-i18n>—</span>
+            <span class="sdesc" id="termSupportHint" data-i18n="term.hint">仅 claude_code / codex 会话可用；未列出会话时请先在会话页附着。</span>
             <button class="btn linkbtn" id="btnTermClear" data-i18n="term.clear">清屏</button>
             <button class="btn primary" id="btnTermFocus" data-i18n="term.focus">聚焦终端</button>
             <span id="termStatus" style="margin-left:auto;font-size:12px;color:var(--muted)" data-no-i18n>断开</span>
@@ -446,6 +489,7 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
             <button id="btnQueueResume" data-i18n="tasks.resume">恢复派发</button>
           </span>
         </div>
+        <div id="pauseBanner" class="pause-banner hidden" role="status" data-no-i18n></div>
         <div class="panel">
           <div class="panel-head"><span class="panel-title" data-i18n="tasks.dispatch">派发任务</span></div>
           <div class="panel-body" style="padding:12px 16px">
@@ -472,7 +516,17 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
         <div class="panel">
           <div class="panel-head">
             <span class="panel-title" data-i18n="tasks.ledger">任务台账</span>
-            <button class="btn" id="btnTasksRefresh" style="margin-left:auto" data-i18n="roster.all">全部</button>
+            <div class="task-filter">
+              <select id="taskFilter" aria-label="筛选任务状态">
+                <option value="all" data-i18n="roster.all">全部</option>
+                <option value="queued" data-i18n="task.queued">排队中</option>
+                <option value="running" data-i18n="task.running">运行中</option>
+                <option value="finished" data-i18n="task.finished">已完成</option>
+                <option value="failed" data-i18n="task.failed">失败</option>
+                <option value="cancelled" data-i18n="task.cancelled">已取消</option>
+              </select>
+              <button class="btn" id="btnTasksRefresh" data-i18n="task.refresh">刷新</button>
+            </div>
           </div>
           <div class="panel-body" id="taskBody"><div class="empty" data-i18n="empty.none">暂无数据</div></div>
         </div>
@@ -485,6 +539,21 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
             <h1 data-i18n="stream.title">事件流</h1>
             <p class="sub" data-i18n="stream.sub">所有 Agent 的事件按时间顺序流动；daemon 生命周期内可回溯，持久审计在 SQLite。</p>
           </div>
+          <div class="task-filter" id="eventFilterBar">
+            <select id="eventTypeFilter" aria-label="筛选事件类型">
+              <option value="all" data-i18n="event.all">全部类型</option>
+              <option value="task" data-i18n="event.task">任务</option>
+              <option value="status" data-i18n="event.status">状态</option>
+              <option value="tool_call" data-i18n="event.toolCall">工具调用</option>
+              <option value="tool_result" data-i18n="event.toolResult">工具结果</option>
+              <option value="permission_request" data-i18n="event.permissionRequest">权限请求</option>
+              <option value="permission_resolved" data-i18n="event.permissionResolved">权限决策</option>
+              <option value="error" data-i18n="event.error">错误</option>
+            </select>
+            <select id="eventSessionFilter" aria-label="筛选事件会话"><option value="all" data-i18n="event.allSessions">全部会话</option></select>
+            <button class="btn" id="btnEventsCsv" data-i18n="event.csv">导出 CSV</button>
+            <button class="btn" id="btnTimelineHistory" data-i18n="stream.history">加载历史</button>
+          </div>
         </div>
         <div class="panel"><div class="panel-body" id="timeline"><div class="empty" data-i18n="empty.none">暂无数据</div></div></div>
       </section>
@@ -496,8 +565,17 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
             <h1 data-i18n="rules.title">放行规则</h1>
             <p class="sub" data-i18n="rules.sub">「在该 session 下放行」与「放行 Always」会写成审批记忆，后续同类请求自动放行；高危操作永远不自动放行。</p>
           </div>
+          <div class="task-filter" id="ruleFilterBar">
+            <input class="filter-input" id="ruleSearch" placeholder="搜索规则…" aria-label="搜索规则">
+            <select id="ruleScopeFilter" aria-label="规则范围"><option value="all" data-i18n="rule.allScopes">全部范围</option><option value="session" data-i18n="rule.session">会话</option><option value="always" data-i18n="rule.always">始终</option></select>
+            <button class="btn" id="btnRulesRefresh" data-i18n="task.refresh">刷新</button>
+            <button class="btn" id="btnRulesCsv" data-i18n="rule.export">导出规则</button>
+            <button class="btn" id="btnMemoryCsv" data-i18n="memory.export">导出记忆</button>
+          </div>
         </div>
-        <div class="panel"><div class="panel-body" id="ruleBody"><div class="empty" data-i18n="empty.none">暂无数据</div></div></div>
+        <div class="panel"><div class="panel-head"><span data-i18n="rule.panel">规则</span><span class="muted" id="ruleCount"></span></div><div class="panel-body" id="ruleBody"><div class="empty" data-i18n="empty.none">暂无数据</div></div></div>
+        <div class="panel"><div class="panel-head"><span data-i18n="memory.panel">审批记忆</span><span class="muted" id="memoryCount"></span></div><div class="panel-body" id="memoryBody"><div class="empty" data-i18n="empty.none">暂无数据</div></div></div>
+        <div class="panel"><div class="panel-head"><span data-i18n="audit.panel">审批审计</span><span class="muted" id="approvalCount"></span></div><div class="panel-body" id="approvalBody"><div class="empty" data-i18n="empty.none">暂无数据</div></div></div>
       </section>
 
       <!-- settings -->
@@ -514,11 +592,14 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
             <div class="mono-box" id="cfgAddr">—</div>
           </div>
           <div class="srow">
-            <div class="grow"><div class="stitle" data-i18n="set.token">访问 token</div><div class="sdesc" data-i18n="set.tokenDesc">由 daemon 注入本页；不要分享给他人</div></div>
-            <div class="mono-box" id="cfgToken">—</div>
+            <div class="grow"><div class="stitle" data-i18n="set.token">控制台会话 token</div><div class="sdesc" data-i18n="set.tokenDesc">由一次性引导码换取，短时有效；仅保存在当前标签会话中</div></div>
+            <div class="srow-ctrl">
+              <span class="mono-box" id="cfgToken">—</span>
+              <button class="btn" id="btnTokenCopy" data-i18n="set.tokenCopy" aria-label="复制访问 token">复制</button>
+            </div>
           </div>
           <div class="srow">
-            <div class="grow"><div class="stitle" data-i18n="set.version">版本</div></div>
+            <div class="grow"><div class="stitle" data-i18n="set.version">版本</div><div class="sdesc" id="cfgStartedAt" data-no-i18n>—</div></div>
             <div class="mono-box" id="cfgVersion">—</div>
           </div>
           <div class="srow">
@@ -549,6 +630,7 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
               <div class="sdesc" data-i18n="set.notifyTaskDesc">任务结束时推送提醒</div>
             </div>
             <div class="srow-ctrl">
+              <span class="mono-box" id="cfgNotifyTaskCompletion" data-no-i18n>—</span>
               <button class="btn tgl" id="btnNotifyTask" data-no-i18n>关</button>
             </div>
           </div>
@@ -568,7 +650,21 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
             </div>
             <div class="srow-ctrl">
               <span class="mono-box" id="cfgNotifyFeishu" data-no-i18n>—</span>
+              <select id="notifyTestChannel" aria-label="测试通道">
+                <option value="" data-i18n="set.testAuto">自动</option>
+                <option value="feishu" data-i18n="set.notifyFeishu">飞书 webhook</option>
+                <option value="wecom" data-i18n="set.notifyWecom">企业微信 webhook</option>
+              </select>
               <button class="btn" id="btnNotifyTest" data-i18n="set.notifyTest">发送测试</button>
+            </div>
+          </div>
+          <div class="srow srow-notify">
+            <div class="grow">
+              <div class="stitle" data-i18n="set.notifyWecom">企业微信 webhook</div>
+              <div class="sdesc" data-i18n="set.notifyWecomDesc">服务端推送通道状态（daemon 侧发送）</div>
+            </div>
+            <div class="srow-ctrl">
+              <span class="mono-box" id="cfgNotifyWecom" data-no-i18n>—</span>
             </div>
           </div>
         </div></div>
@@ -630,13 +726,44 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
   </div>
 </div>
 
+<div id="authOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <form class="modal auth-modal" id="authForm">
+    <div class="modal-head"><div class="modal-title" id="authTitle" data-i18n="auth.title">本地控制台登录</div></div>
+    <div class="modal-body" data-i18n="auth.desc">输入 daemon 启动时打印的一次性引导码。长期 token 保存在系统凭据管理器中，不会下发到浏览器。</div>
+    <input id="authCode" data-no-i18n type="text" autocomplete="one-time-code" spellcheck="false" placeholder="XXXX-XXXX" aria-label="一次性引导码" />
+    <div id="authError" class="auth-error" role="alert"></div>
+    <div class="modal-actions">
+      <button class="btn primary" id="btnAuthSubmit" type="submit" data-i18n="auth.submit">进入放行台</button>
+    </div>
+  </form>
+</div>
+
+<!-- rule / approval-memory editor -->
+<div class="overlay hidden" id="editModal">
+  <form class="modal" id="editForm" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <div class="modal-head"><div class="modal-title" id="editTitle" data-i18n="edit.title">编辑</div><button type="button" class="iconbtn" id="editClose" aria-label="close">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="editId"><input type="hidden" id="editKind">
+      <label class="sdesc" for="editAgent" data-i18n="edit.agent">Agent</label><input class="filter-input" id="editAgent" style="width:100%;margin:4px 0 10px" spellcheck="false">
+      <label class="sdesc" for="editTool" data-i18n="edit.tool">工具</label><input class="filter-input" id="editTool" style="width:100%;margin:4px 0 10px" spellcheck="false">
+      <label class="sdesc" for="editPattern" data-i18n="edit.pattern">参数模式</label><input class="filter-input" id="editPattern" style="width:100%;margin:4px 0 10px" spellcheck="false">
+      <label class="sdesc" for="editScope" data-i18n="edit.scope">范围</label><select class="filter-input" id="editScope" style="width:100%;margin:4px 0 10px"><option value="session" data-i18n="edit.scopeSession">会话</option><option value="always" data-i18n="edit.scopeAlways">始终</option></select>
+      <label class="sdesc" for="editDecision" data-i18n="edit.decision">决策</label><select class="filter-input" id="editDecision" style="width:100%;margin:4px 0 10px"><option value="allow" data-i18n="edit.allow">允许</option><option value="deny" data-i18n="edit.deny">拒绝</option></select>
+      <label class="sdesc" for="editSession" data-i18n="edit.session">会话 ID（会话范围必填）</label><input class="filter-input" id="editSession" style="width:100%;margin:4px 0 10px" spellcheck="false">
+    </div>
+    <div class="modal-actions"><button type="button" class="btn" id="editCancel" data-i18n="edit.cancel">取消</button><button type="submit" class="btn primary" id="editSave" data-i18n="edit.save">保存</button></div>
+  </form>
+</div>
+
 <script>
 "use strict";
 const BOOT = window.__TARMAC_BOOT__ || {token:"", version:"", addr:""};
-const TOKEN = BOOT.token || "";
+let TOKEN = sessionStorage.getItem("agenthub.token") || "";
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// Long agent/task IDs are UUID-like; keep them scannable with a full-ID tooltip.
+const shortId = id => { const s = String(id||""); return s.length > 18 ? s.slice(0,8) + "…" + s.slice(-6) : s; };
 
 /* ---------- i18n ---------- */
 const ROWS = [
@@ -729,6 +856,11 @@ const ROWS = [
 ["错误","Error","エラー"],
 ["永久放行需要二次确认：请再点击一次「放行 Always」","Permanent allow needs a second confirmation — click \"Allow always\" once more","永久許可には二次確認が必要です — もう一度「常に許可」をクリック"],
 ["放行队列已清空 · 新请求会即时出现在这里","Clearance queue is empty — new requests appear here instantly","承認キューは空です — 新しいリクエストはここに即座に表示されます"],
+["该请求已由其他标签页处理，已同步最近结果","Another tab handled this request — latest result synced","別タブで処理されました — 最新結果を同期しました"],
+["用户问题","Your question","あなたの質問"],
+["近期会话","Recent session","直近のセッション"],
+["权限选项","Permission options","権限オプション"],
+["任务描述","Task prompt","タスク内容"],
 ["days","days","日"],
 ["推送通知（Service Worker）","Push notifications (Service Worker)","プッシュ通知（Service Worker）"],
 ["关闭所有 Hub 标签页后仍可收到高危审批与失败提醒","High-risk approvals and failures reach you even with every Hub tab closed","Hub のタブを全て閉じても高リスク承認と失敗が届きます"],
@@ -760,6 +892,69 @@ const ROWS = [
 ["已续轮同一会话","Turn sent to the same session","同じセッションにターンを送信しました"],
 ["任务描述","Task prompt","タスク内容"],
 ["已取消","Cancelled","キャンセルしました"],
+["派发已暂停","Dispatch paused","ディスパッチを一時停止しました"],
+["排队","queued","待機"],
+["条任务","task(s)","件のタスク"],
+["没有匹配的任务","No matching tasks","一致するタスクがありません"],
+["已加载历史事件","History loaded","履歴を読み込みました"],
+["未找到 CLI：请安装对应 Agent 命令行工具并加入 PATH","CLI not found — install the agent CLI and add it to PATH","CLI が見つかりません — Agent の CLI をインストールし PATH に追加してください"],
+["尚未配置通知通道：请在设置中配置飞书或企业微信 webhook","No notification channel configured — set a Feishu or WeCom webhook in Settings","通知チャネルが未設定です — 設定で Feishu / WeCom Webhook を登録してください"],
+["访问 token 已复制","Access token copied","アクセス トークンをコピーしました"],
+["复制失败，请手动选择","Copy failed — select it manually","コピーできませんでした — 手動で選択してください"],
+["已导出","Exported","エクスポートしました"],
+["导出 JSON","Export JSON","JSON をエクスポート"],
+["导出 Markdown","Export Markdown","Markdown をエクスポート"],
+["通知测试已发送","Test notification sent","テスト通知を送信しました"],
+["飞书","Feishu","Feishu"],
+["企业微信","WeCom","WeCom"],
+["进程启动于","Process started","プロセス起動"],
+["导出失败","Export failed","エクスポートに失敗しました"],
+["疑似失联会话不可继续","Stale session cannot continue","応答なしのセッションは再開できません"],
+["托管会话不可直接继续","Managed session cannot resume directly","管理セッションは直接再開できません"],
+["全部类型","All types","すべての種類"],
+["全部会话","All sessions","すべてのセッション"],
+["状态","Status","状態"],
+["工具调用","Tool call","ツール呼び出し"],
+["工具结果","Tool result","ツール結果"],
+["权限请求","Permission request","権限リクエスト"],
+["权限决策","Permission decision","権限決定"],
+["错误","Error","エラー"],
+["导出 CSV","Export CSV","CSV をエクスポート"],
+["加载更多","Load more","さらに読み込む"],
+["已加载更多事件","More history loaded","履歴をさらに読み込みました"],
+["更多操作","More actions","その他の操作"],
+["复制 ID","Copy ID","ID をコピー"],
+["ID 已复制","ID copied","ID をコピーしました"],
+["快捷键仅在此页生效：↑/j 上一条、↓/k 下一条、1 放行一次、2 会话内放行、3 永久放行、4 拒绝。","Shortcuts work only here: ↑/j previous, ↓/k next, 1 allow once, 2 allow in session, 3 always allow, 4 reject.","ショートカットはこのページのみ：↑/j 前へ、↓/k 次へ、1 一度許可、2 セッション内許可、3 常時許可、4 拒否。"],
+["本地控制台登录","Local console sign-in","ローカルコンソール login"],
+["输入 daemon 启动时打印的一次性引导码。长期 token 保存在系统凭据管理器中，不会下发到浏览器。","Enter the one-time bootstrap code printed by the daemon. The long-lived token stays in the OS keyring and is never sent to the browser.","daemon 起動時に表示されるワンタイムコードを入力してください。長期 token は OS 資格情報マネージャーに保存され、ブラウザには送信されません。"],
+["进入放行台","Open clearance desk","放行台を開く"],
+["引导码无效或已使用","Bootstrap code is invalid or already used","起動コードが無効か使用済みです"],
+["登录尝试过多，请稍后再试","Too many login attempts — try again shortly","ログイン試行が多すぎます。しばらくしてからお試しください"],
+["会话已过期，请重新登录","Session expired; sign in again","セッションが期限切れです。再ログインしてください"],
+["会话已续期","Session renewed","セッションを更新しました"],
+["规则","Rules","ルール"],
+["审批记忆","Approval memory","承認メモリ"],
+["审批审计","Approval audit","承認監査"],
+["全部范围","All scopes","すべての範囲"],
+["会话","Session","セッション"],
+["始终","Always","常に"],
+["搜索规则…","Search rules…","ルールを検索…"],
+["导出规则","Export rules","ルールをエクスポート"],
+["导出记忆","Export memory","メモリをエクスポート"],
+["编辑","Edit","編集"],
+["删除","Delete","削除"],
+["允许","Allow","許可"],
+["拒绝","Deny","拒否"],
+["无匹配规则","No matching rules","一致するルールなし"],
+["无匹配记忆","No matching approval memory","一致する承認メモリなし"],
+["无审批记录","No approval audit records","承認監査記録なし"],
+["编辑规则","Edit rule","ルールを編集"],
+["编辑审批记忆","Edit approval memory","承認メモリを編集"],
+["保存成功","Saved","保存しました"],
+["规则已删除","Rule deleted","ルールを削除しました"],
+["记忆已删除","Memory deleted","メモリを削除しました"],
+["该请求已由其他标签页处理，已同步最近结果","Another tab handled this request; latest result synced","別タブで処理済み。最新結果を同期しました"],
 ];
 const KV = {
   en:{
@@ -773,13 +968,18 @@ const KV = {
     "roster.active":"Active only","roster.all":"All",
     "rules.sub":"Allow-in-session and Always-allow verdicts become rules that auto-allow matching requests; high-risk operations are never auto-allowed.",
     "sessions.sub":"Each agent may run many sessions. Cards carry tool-call and approval trails; Continue reaches the agent over the Hub bus.",
-    "set.daemon":"Daemon address","set.daemonDesc":"API and WebSocket share the same token","set.lang":"UI language","set.langDesc":"Defaults to the browser language","set.token":"Access token","set.tokenDesc":"Injected into this page by the daemon; do not share","set.version":"Version",
+    "set.daemon":"Daemon address","set.daemonDesc":"API and WebSocket share the same token","set.lang":"UI language","set.langDesc":"Defaults to the browser language","set.token":"Console session","set.tokenDesc":"Short-lived token exchanged from the daemon bootstrap code; kept only in this tab session","set.version":"Version",
     "settings.sub":"Connection details and UI preferences for the local daemon.",
     "sl.connecting":"connecting…","stat.agents":"Agents","stat.daemon":"daemon","stat.pending":"Pending","stat.sessions":"Sessions",
     "stream.sub":"All agent events in time order; replayable within the daemon lifetime, durable audit in SQLite.",
     "tile.agents":"Agents online","tile.events":"Events","tile.eventsN":"incl. history","tile.pending":"Pending","tile.pendingN":"awaiting your call","tile.sessions":"Active sessions",
     "tasks.title":"Tasks","tasks.sub":"Fully-managed dispatch: pick an agent → send the task → watch it run → approve → done, without leaving the Hub (D13).",
     "tasks.pause":"Pause dispatch","tasks.resume":"Resume dispatch","tasks.dispatch":"Dispatch a task","tasks.promptPh":"Describe the task…","tasks.send":"Dispatch →","tasks.pickDir":"Pick folder…","tasks.recent":"Recent…","tasks.ledger":"Task ledger",
+    "task.queued":"Queued","task.running":"Running","task.finished":"Finished","task.failed":"Failed","task.cancelled":"Cancelled","task.refresh":"Refresh",
+    "stream.history":"Load history","term.hint":"Only claude_code / codex sessions work here; attach a session first if the list is empty.",
+    "event.all":"All types","event.allSessions":"All sessions","event.task":"Task","event.status":"Status","event.toolCall":"Tool call","event.toolResult":"Tool result","event.permissionRequest":"Permission request","event.permissionResolved":"Permission decision","event.error":"Error","event.csv":"Export CSV","event.loadMore":"Load more","event.loadedMore":"More history loaded",
+    "rule.allScopes":"All scopes","rule.session":"Session","rule.always":"Always","rule.export":"Export rules","rule.panel":"Rules",
+    "memory.export":"Export memory","memory.panel":"Approval memory","audit.panel":"Approval audit",
     "fs.title":"Choose working directory","fs.up":"Up","fs.choose":"Use this folder","fs.empty":"(no subfolders)",
     "set.notifyDesktop":"Desktop notifications",
     "set.notifyDesktopDesc":"Pop a browser notification for permission requests, failures and task completion",
@@ -791,6 +991,7 @@ const KV = {
     "set.notifyFeishu":"Feishu webhook",
     "set.notifyFeishuDesc":"Server-side push channel status (sent by the daemon)",
     "set.notifyTest":"Send test",
+    "set.tokenCopy":"Copy","set.testAuto":"Auto","set.notifyWecom":"WeCom webhook","set.notifyWecomDesc":"Server-side push channel status (sent by the daemon)",
     "set.retention":"Session retention",
     "set.retentionDesc":"Sessions older than the retention window are purged automatically",
     "cont.title":"Continue this session",
@@ -798,7 +999,8 @@ const KV = {
     "cont.placeholder":"Enter a new task…",
     "cont.cancel":"Cancel",
     "cont.send":"Send",
-    "term.title":"Embedded terminal","term.sub":"xterm.js + ConPTY + WebSocket, interact directly with the session working directory inside the Hub (claude_code / codex only).","term.session":"Session:","term.clear":"Clear","term.focus":"Focus terminal","term.input":"Type command…","term.send":"Send"
+    "term.title":"Embedded terminal","term.sub":"xterm.js + ConPTY + WebSocket, interact directly with the session working directory inside the Hub (claude_code / codex only).","term.session":"Session:","term.clear":"Clear","term.focus":"Focus terminal","term.input":"Type command…","term.send":"Send",
+    "edit.title":"Edit","edit.rule":"Edit rule","edit.memory":"Edit approval memory","edit.agent":"Agent","edit.tool":"Tool","edit.pattern":"Argument pattern","edit.scope":"Scope","edit.scopeSession":"Session","edit.scopeAlways":"Always","edit.decision":"Decision","edit.allow":"Allow","edit.deny":"Deny","edit.session":"Session ID (required for session scope)","edit.cancel":"Cancel","edit.save":"Save"
   },
   ja:{
     "nav.board":"ボード","nav.desk":"デスク","nav.sessions":"セッション","nav.tasks":"タスク","nav.stream":"履歴","nav.rules":"ルール","nav.settings":"設定","brand.sub":"· クリアランス",
@@ -812,12 +1014,17 @@ const KV = {
     "roster.active":"稼働のみ","roster.all":"すべて",
     "rules.sub":"セッション内許可・常に許可の判定はルールになり、以後の同一要求を自動許可します。高リスクは決して自動許可されません。",
     "sessions.sub":"Agent ごとに複数セッションが並行できます。カードにはツール呼び出しと承認の履歴があります。「続行」は Hub バス経由で Agent へ届きます。",
-    "set.daemon":"daemon アドレス","set.daemonDesc":"API と WebSocket は同一トークン","set.lang":"UI 言語","set.langDesc":"既定はブラウザ言語","set.token":"アクセス トークン","set.tokenDesc":"daemon がこのページに注入。共有しないでください","set.version":"バージョン",
+    "set.daemon":"daemon アドレス","set.daemonDesc":"API と WebSocket は同一トークン","set.lang":"UI 言語","set.langDesc":"既定はブラウザ言語","set.token":"コンソール セッション","set.tokenDesc":"daemon の起動コードから交換した短命 token。このタブのみに保存されます","set.version":"バージョン",
     "settings.sub":"ローカル daemon の接続情報と UI 設定。",
     "sl.connecting":"接続中…","stat.agents":"Agent","stat.daemon":"daemon","stat.pending":"承認待ち","stat.sessions":"セッション",
     "stream.sub":"全 Agent のイベントを時系列で流します。daemon の生存中は遡れます。永続監査は SQLite。",
     "tile.agents":"稼働 Agent","tile.events":"イベント数","tile.eventsN":"履歴込み","tile.pending":"承認待ち","tile.pendingN":"判定が必要","tile.sessions":"稼働セッション",
     "tasks.pause":"ディスパッチ停止","tasks.resume":"ディスパッチ再開","tasks.dispatch":"タスクをディスパッチ","tasks.promptPh":"タスクの説明…","tasks.send":"ディスパッチ →","tasks.pickDir":"フォルダーを選択…","tasks.recent":"最近…","tasks.ledger":"タスク台帳",
+    "task.queued":"待機中","task.running":"実行中","task.finished":"完了","task.failed":"失敗","task.cancelled":"キャンセル","task.refresh":"更新",
+    "stream.history":"履歴を読み込む","term.hint":"claude_code / codex セッションのみ対応。リストが空なら先にセッションをアタッチしてください。",
+    "event.all":"すべての種類","event.allSessions":"すべてのセッション","event.task":"タスク","event.status":"状態","event.toolCall":"ツール呼び出し","event.toolResult":"ツール結果","event.permissionRequest":"権限リクエスト","event.permissionResolved":"権限決定","event.error":"エラー","event.csv":"CSV をエクスポート","event.loadMore":"さらに読み込む","event.loadedMore":"履歴をさらに読み込みました",
+    "rule.allScopes":"すべての範囲","rule.session":"セッション","rule.always":"常に","rule.export":"ルールをエクスポート","rule.panel":"ルール",
+    "memory.export":"メモリをエクスポート","memory.panel":"承認メモリ","audit.panel":"承認監査",
     "fs.title":"作業ディレクトリを選択","fs.up":"上位","fs.choose":"このフォルダーを使う","fs.empty":"(サブフォルダーなし)",
     "set.notifyDesktop":"デスクトップ通知",
     "set.notifyDesktopDesc":"権限リクエスト・失敗・タスク完了をブラウザ通知で知らせる",
@@ -829,16 +1036,21 @@ const KV = {
     "set.notifyFeishu":"Feishu Webhook",
     "set.notifyFeishuDesc":"サーバー側プッシュ通知の状態（daemon が送信）",
     "set.notifyTest":"テスト送信",
+    "set.tokenCopy":"コピー","set.testAuto":"自動","set.notifyWecom":"WeCom Webhook","set.notifyWecomDesc":"サーバー側プッシュ通知の状態（daemon が送信）",
     "set.retention":"セッション保持期間",
     "set.retentionDesc":"保持期間を過ぎたセッションは自動的に削除されます",
     "cont.title":"このセッションを再開",
     "cont.target":"対象セッション",
     "cont.placeholder":"新しいタスクを入力…",
     "cont.cancel":"キャンセル",
-    "cont.send":"送信"
+    "cont.send":"送信",
+    "edit.title":"編集","edit.rule":"ルールを編集","edit.memory":"承認メモリを編集","edit.agent":"エージェント","edit.tool":"ツール","edit.pattern":"引数パターン","edit.scope":"範囲","edit.scopeSession":"セッション","edit.scopeAlways":"常に","edit.decision":"判定","edit.allow":"許可","edit.deny":"拒否","edit.session":"セッション ID（セッション範囲では必須）","edit.cancel":"キャンセル","edit.save":"保存"
   },
 };
 const DICT = {en:{}, ja:{}, "zh-CN":{}};
+// Dynamic data-i18n keys set by openEditor have no static markup snapshot.
+DICT["zh-CN"]["edit.rule"] = "编辑规则";
+DICT["zh-CN"]["edit.memory"] = "编辑审批记忆";
 DICT.en["已重新派发任务"] = "Task re-dispatched in the same workspace";
 DICT.ja["已重新派发任务"] = "同じワークスペースでタスクを再投入しました";
 for (const r of ROWS){ DICT.en[r[0]]=r[1]; DICT.ja[r[0]]=r[2]; }
@@ -926,41 +1138,231 @@ const S = {
   selected: null,
   denyFor: null,
   rosterFilter: "all",
+  taskFilter: "all",
+  eventHistoryLoaded: false,
+  eventCursor: "",
+  eventHasMore: false,
+  eventFilterType: "all",
+  eventFilterSession: "all",
   notifyFeishuConfigured: null,
   notifyFeishuTail: "",
+  notifyWecomConfigured: null,
+  notifyWecomTail: "",
+  notifyTaskCompletion: null,
   vapidPublicKey: "",
   pushSupported: null,
+  memory: [], approvals: [],
+  wsSeq: 0, wsEverConnected: false, wsReconnectPending: false,
+  consoleStarted: false, termInit: false,
+  seenEventKeys: new Set(),
+  rulesFilter: {q:"", scope:"all"},
+  bc: null, tabId: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
 };
 
 /* ---------- api ---------- */
 async function api(path, opts){
   const o = Object.assign({headers:{}}, opts||{});
   o.headers["Authorization"] = "Bearer " + TOKEN;
+  if (o.idempotencyKey) o.headers["Idempotency-Key"] = o.idempotencyKey;
   if (opts && opts.body && !o.headers["Content-Type"]) o.headers["Content-Type"] = "application/json";
   const r = await fetch(path, o);
+  if (r.status === 401 && path !== "/api/auth/session" && path !== "/api/auth/refresh") {
+    TOKEN = ""; sessionStorage.removeItem("agenthub.token");
+    dropConsoleSocket();
+    showAuth(t("会话已过期，请重新登录"));
+  }
   if (!r.ok) {
     let msg = path + " -> " + r.status;
-    try { const j = await r.json(); if (j && j.error) msg = String(j.error); } catch(e){}
-    throw new Error(msg);
+    let body = null;
+    try { body = await r.json(); if (body && body.error) msg = String(body.error); } catch(e){}
+    const err = new Error(msg);
+    err.status = r.status;
+    err.body = body;
+    throw err;
   }
   return r.json();
 }
 
+function broadcastLocal(kind, payload){
+  try { if (S.bc) S.bc.postMessage({kind, payload: payload || {}, source: S.tabId, at: Date.now()}); } catch(e){}
+}
+function setupCrossTabSync(){
+  if (!("BroadcastChannel" in window)) return;
+  try {
+    S.bc = new BroadcastChannel("agenthub-console");
+    S.bc.onmessage = ev => {
+      const m = ev.data || {};
+      if (!m.kind || m.source === S.tabId) return;
+      if (m.kind === "rules.changed" || m.kind === "approval-memory.changed") {
+        refreshRules(); refreshApprovalMemory(); refreshApprovals();
+      } else if (m.kind === "permission.resolved") {
+        refreshPending(); refreshRules(); refreshApprovalMemory(); refreshApprovals();
+      } else if (m.kind === "tasks.changed") {
+        refreshTasks();
+      }
+    };
+  } catch(e){ S.bc = null; }
+}
+function refreshPending(){
+  api("/api/permission-requests?outcome=pending").then(j => {
+    const next = new Map();
+    for (const r of (j.permissionRequests || [])) next.set(r.requestId, {request_id:r.requestId, tool:r.toolName, command:r.commandPattern, risk:r.risk, reason:r.reason, session_id:r.sessionId, capabilities:["answerable"]});
+    for (const id of S.pending.keys()) if (next.has(id)) next.set(id, S.pending.get(id));
+    S.pending = next; if (!S.selected || !S.pending.has(S.selected)) S.selected = [...S.pending.keys()][0] || null; renderAll();
+  }).catch(() => {});
+}
+
+/* ---------- local console auth ---------- */
+let authCooldownTimer = null;
+function authThrottleText(n){
+  if (lang === "ja") return `ログイン試行が多すぎます。${n} 秒後に再試行してください`;
+  if (lang === "en") return `Too many login attempts — retry in ${n}s`;
+  return `登录尝试过多，请在 ${n} 秒后重试`;
+}
+function clearAuthCooldown(){
+  if (authCooldownTimer){ clearInterval(authCooldownTimer); authCooldownTimer = null; }
+  const input = $("#authCode"), btn = $("#btnAuthSubmit");
+  if (input) input.disabled = false;
+  if (btn) btn.disabled = false;
+}
+function startAuthCooldown(seconds){
+  clearAuthCooldown();
+  const input = $("#authCode"), btn = $("#btnAuthSubmit"), err = $("#authError");
+  if (!input || !btn || !err || seconds < 1) return;
+  const until = Date.now() + seconds * 1000;
+  input.disabled = true; btn.disabled = true;
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+    if (left === 0){ clearAuthCooldown(); err.textContent = ""; return; }
+    err.textContent = authThrottleText(left);
+  };
+  tick();
+  authCooldownTimer = setInterval(tick, 1000);
+}
+function showAuth(message){
+  const overlay = $("#authOverlay");
+  if (!overlay) return;
+  overlay.classList.remove("hidden");
+  const err = $("#authError");
+  if (err) err.textContent = message || "";
+  const input = $("#authCode");
+  if (input) setTimeout(() => input.focus(), 30);
+}
+function hideAuth(){
+  const overlay = $("#authOverlay");
+  if (overlay) overlay.classList.add("hidden");
+}
+function storeSession(token){
+  TOKEN = token;
+  sessionStorage.setItem("agenthub.token", token);
+  clearAuthCooldown();
+  hideAuth();
+}
+async function consoleLogin(code){
+  const r = await fetch("/api/auth/session", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({code:String(code||"").trim()})
+  });
+  let body = {};
+  try { body = await r.json(); } catch(e){}
+  if (!r.ok){
+    const err = new Error(body.error || t("引导码无效或已使用"));
+    err.status = r.status;
+    err.retryAfter = Number(body.retry_after_seconds) || Number(r.headers.get("Retry-After")) || 0;
+    err.code = body.code || "";
+    throw err;
+  }
+  storeSession(body.token);
+  await initialLoad();
+}
+async function renewConsoleSession(){
+  if (!TOKEN) return false;
+  try {
+    const r = await fetch("/api/auth/refresh", {method:"POST", headers:{Authorization:"Bearer " + TOKEN}});
+    if (r.status === 401){
+      TOKEN = ""; sessionStorage.removeItem("agenthub.token");
+      dropConsoleSocket();
+      showAuth(t("会话已过期，请重新登录"));
+      return false;
+    }
+    if (!r.ok) return false;
+    const body = await r.json();
+    storeSession(body.token);
+    return true;
+  } catch(e){ return false; }
+}
+
+// friendlyError maps known backend error strings to localized, actionable
+// messages instead of leaking raw English into the console (PM-REVIEW P1-9).
+function friendlyError(err){
+  const raw = String((err && err.message) || err || "");
+  if (/CLI not found in PATH/i.test(raw)) return t("未找到 CLI：请安装对应 Agent 命令行工具并加入 PATH") + "（" + raw + "）";
+  if (/no webhook notifier configured/i.test(raw)) return t("尚未配置通知通道：请在设置中配置飞书或企业微信 webhook");
+  if (/too many login attempts/i.test(raw)) return t("登录尝试过多，请稍后再试");
+  return raw;
+}
+
+// downloadExport uses the existing server export endpoint with the console
+// token; the browser cannot attach Authorization on a plain link click.
+async function downloadExport(sessionId, format){
+  try {
+    const r = await fetch("/api/sessions/" + encodeURIComponent(sessionId) + "/export?format=" + encodeURIComponent(format), {
+      headers: {Authorization: "Bearer " + TOKEN}
+    });
+    if (!r.ok) throw new Error("export -> " + r.status);
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "agenthub-session-" + sessionId + "." + (format === "md" ? "md" : "json");
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(t("已导出"));
+  } catch(e){ toast(t("导出失败") + "：" + friendlyError(e)); }
+}
+
 /* ---------- ws ---------- */
 let ws = null, wsRetry = 0;
+// dropConsoleSocket tears down a stale authenticated socket when the browser
+// session is revoked or expires. Without this the old socket keeps receiving
+// private events even after the UI has returned to the login overlay.
+function dropConsoleSocket(){
+  if (!ws) return;
+  const old = ws; ws = null;
+  try { old.onclose = null; old.onerror = null; old.onmessage = null; old.close(); } catch(e){}
+  setConn(false);
+}
 // WS reconnect (R6-F1): a daemon restart must not strand a loaded console.
 let wsReconnectScheduled = false;
 function connect(){
+  if (!TOKEN) return;
   const url = BOOT.addr || ("ws://" + location.host + "/ws");
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-  ws = new WebSocket(url + "?token=" + encodeURIComponent(TOKEN));
-  ws.onopen = () => { wsRetry = 0; wsReconnectScheduled = false; setConn(true); };
-  ws.onclose = () => { setConn(false); if (!wsReconnectScheduled) { wsReconnectScheduled = true; setTimeout(() => { wsReconnectScheduled = false; connect(); }, Math.min(8000, 500 * (++wsRetry))); } };
-  ws.onerror = () => { ws.close(); };
-  ws.onmessage = ev => {
+  const wasReconnect = S.wsEverConnected;
+  const sep = url.includes("?") ? "&" : "?";
+  const socket = new WebSocket(url + sep + "token=" + encodeURIComponent(TOKEN) + "&lastSeq=" + encodeURIComponent(String(S.wsSeq || 0)));
+  ws = socket;
+  socket.onopen = () => { wsRetry = 0; wsReconnectScheduled = false; S.wsReconnectPending = wasReconnect; setConn(true); };
+  socket.onclose = () => { if (ws !== socket) return; setConn(false); if (S.wsEverConnected) S.wsReconnectPending = true; if (!wsReconnectScheduled) { wsReconnectScheduled = true; setTimeout(() => { wsReconnectScheduled = false; connect(); }, Math.min(8000, 500 * (++wsRetry))); } };
+  socket.onerror = () => { socket.close(); };
+  socket.onmessage = ev => {
+    if (ws !== socket) return;
     let m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+    if (m && Number.isFinite(Number(m.seq))) S.wsSeq = Math.max(S.wsSeq, Number(m.seq));
+    if (m && m.type === "hello") {
+      setConn(true);
+      const reconnect = S.wsReconnectPending;
+      S.wsReconnectPending = false; S.wsEverConnected = true;
+      if (reconnect) {
+        refreshRules(); refreshApprovalMemory(); refreshApprovals(); refreshTasks(); refreshSessions();
+        loadEventHistory(true);
+      } else { refreshRules(); refreshApprovalMemory(); refreshApprovals(); }
+      return;
+    }
+    if (m && m.type === "rules.changed") { refreshRules(); refreshApprovalMemory(); }
+    if (m && m.type === "approval-memory.changed") refreshApprovalMemory();
     const e = wsToEvent(m);
-    if (e) onEvent(e, false);
+    if (e) { e.event_id = m.event_id || e.event_id || (m.seq ? "ws_" + m.seq : ""); e.seq = m.seq || 0; onEvent(e, false); }
   };
 }
 // wsToEvent converts this daemon's WS envelope into the spec-shaped UIEvent
@@ -992,7 +1394,10 @@ function wsToEvent(m){
     const p = m.params || {};
     const ag = m.agentKind ? {kind:m.agentKind} : undefined; // R4-F2 attribution
     if (m.method === "session/request_permission") return {ts, type:"permission_request", agent:ag, session_id:p.sessionId, payload:{
-      request_id: p.requestId, tool: p.name, command: p.mainArg || p.commandPattern, risk: p.risk, reason: p.reason, capabilities:["answerable"]}};
+      request_id: p.requestId, tool: p.name, command: p.mainArg || p.commandPattern, risk: p.risk, reason: p.reason, capabilities:["answerable"],
+      question: p.question, task_id: p.taskId || p.task_id, task_prompt: p.taskPrompt || p.task_prompt,
+      session_title: p.sessionTitle || p.session_title, session_cwd: p.sessionCwd || p.session_cwd,
+      recent_messages: p.recentMessages || p.recent_messages || [], options: p.options || []}};
     if (m.method === "session/update") return {ts, type:"status", agent:ag, session_id:p.sessionId, payload:{state: mapState(p.status, p.isComplete), content:p.content, plan:p.plan}};
     if (m.method === "tool_call/approved" || m.method === "tool_call/rejected")
       return {ts, type:"tool_call", agent:ag, session_id:p.sessionId, payload:{tool:p.name, call_id:p.toolCallId, action: m.method === "tool_call/approved" ? "approved" : "rejected"}};
@@ -1007,7 +1412,18 @@ function setConn(up){
 }
 
 /* ---------- ingest ---------- */
+function eventDedupeKey(e){
+  const p = e && e.payload || {};
+  if (p.request_id) return "request:" + e.type + ":" + p.request_id + ":" + (p.outcome || "");
+  if (p.call_id) return "call:" + e.type + ":" + p.call_id;
+  if (p.task_id) return "task:" + e.type + ":" + p.task_id + ":" + (p.action || "");
+  if (e && e.event_id) return "id:" + e.event_id;
+  return [e && e.type || "", e && e.session_id || "", e && e.ts || "", JSON.stringify(p).slice(0,180)].join("|");
+}
 function onEvent(e, replay){
+  const key = eventDedupeKey(e);
+  if (key && S.seenEventKeys.has(key)) return;
+  if (key) S.seenEventKeys.add(key);
   e._ts = Date.parse(e.ts) || Date.now();
   S.events.push(e);
   if (S.events.length > 2000) S.events = S.events.slice(-2000);
@@ -1026,6 +1442,9 @@ function onEvent(e, replay){
     if (S.pending.delete(p.request_id) && S.selected === p.request_id){
       S.selected = [...S.pending.keys()][0] || null;
     }
+    // Approval memory changes on the server; refresh the rules view so it
+    // does not stay stale until a manual page reload (PM-REVIEW P1-3).
+    if (p.rule_scope === "session" || p.rule_scope === "always") refreshRules();
   } else if (e.type === "status"){
     upsertSessionFromEvent(e);
   } else if (e.type === "task" && e.payload && e.payload.task_id){
@@ -1075,7 +1494,7 @@ const pillFor = st => {
   return `<span class="pill ${m[st]||""}"><span class="dot"></span>${esc(st||"—")}</span>`;
 };
 
-function renderAll(){ renderCounts(); renderQueue(); renderBoard(); renderSessions(); renderTasks(); renderTimeline(); renderRules(); renderNotify(); renderStatusline(); }
+function renderAll(){ renderCounts(); renderQueue(); renderBoard(); renderSessions(); renderTasks(); renderTimeline(); renderRules(); renderApprovalMemory(); renderApprovals(); renderNotify(); renderStatusline(); }
 
 async function refreshTasks(){
   try {
@@ -1101,12 +1520,30 @@ function renderTasks(){
   if (pauseBtn && resumeBtn){
     pauseBtn.classList.toggle("on", S.tasksPaused);
     resumeBtn.classList.toggle("on", !S.tasksPaused);
+    pauseBtn.disabled = S.tasksPaused;
+    resumeBtn.disabled = !S.tasksPaused;
+    pauseBtn.setAttribute("aria-pressed", String(S.tasksPaused));
+    resumeBtn.setAttribute("aria-pressed", String(!S.tasksPaused));
   }
-  if (!S.tasks.length){
-    b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`;
+  const banner = $("#pauseBanner");
+  if (banner){
+    banner.classList.toggle("hidden", !S.tasksPaused);
+    if (S.tasksPaused){
+      const queued = S.tasks.filter(x => x.state === "queued").length;
+      banner.textContent = t("派发已暂停") + " · " + t("排队") + " " + queued + " " + t("条任务");
+    }
+  }
+  // Paused dispatch must be visible in the form, not just in a button colour.
+  ["#btnTaskDispatch", "#task-prompt", "#task-kind", "#task-cwd", "#btnPickCwd"].forEach(sel => {
+    const el = $(sel); if (el) el.disabled = S.tasksPaused;
+  });
+  const rows = S.taskFilter === "all" ? S.tasks
+    : S.tasks.filter(x => mapTaskState(x.state || "queued") === S.taskFilter);
+  if (!rows.length){
+    b.innerHTML = `<div class="empty">${esc(t(S.tasks.length ? "没有匹配的任务" : "暂无数据"))}</div>`;
     return;
   }
-  b.innerHTML = S.tasks.map(taskRowHTML).join("");
+  b.innerHTML = rows.map(taskRowHTML).join("");
 }
 
 function taskRowHTML(task){
@@ -1115,6 +1552,7 @@ function taskRowHTML(task){
   if (st === "failed" || st === "cancelled") actions.push(`<button class="btn" data-action="taskRetry" data-id="${esc(task.id)}" title="${esc(t("重试"))}">↻</button>`);
   if (st === "queued" || st === "running") actions.push(`<button class="btn" data-action="taskCancel" data-id="${esc(task.id)}">${esc(t("取消任务"))}</button>`);
   if (task.sessionId) actions.push(`<a href="#" class="linkbtn" data-action="openSession" data-id="${esc(task.sessionId)}">${esc(t("查看会话"))}</a>`);
+  actions.push(`<details class="id-more"><summary title="${esc(t("更多操作"))}">⋯</summary><div class="id-more-menu"><code class="id-full">${esc(task.id)}</code><button class="btn" data-action="copyId" data-id="${esc(task.id)}">${esc(t("复制 ID"))}</button></div></details>`);
   // Inline answer summary (user request 2026-11-14: 任务行直接看到回话结果).
   const ans = task.sessionId ? (S.sessions.find(x => x.id === task.sessionId) || {}).answer || "" : "";
   const ansLine = (ans && (st === "finished" || st === "failed")) ? `
@@ -1122,7 +1560,7 @@ function taskRowHTML(task){
   return `
   <div class="row">
     <div class="grow">
-      <div class="t1">${esc(task.id)}${task.prompt ? " · " + esc(String(task.prompt).slice(0, 60)) : ""}</div>
+      <div class="t1" title="${esc(task.id)}">${esc(shortId(task.id))}${task.prompt ? " · " + esc(Array.from(String(task.prompt)).slice(0, 60).join("") + (Array.from(String(task.prompt)).length > 60 ? "…" : "")) : ""}</div>
       <div class="t2">${esc(label(task.agentKind))} · ${esc(task.cwd||"")}${(task.error && (st === "failed" || st === "cancelled")) ? " · " + esc(task.error) : ""}</div>
       ${ansLine}
     </div>
@@ -1151,7 +1589,10 @@ function renderCounts(){
   $("#navBadge").textContent = p;
   $("#navBadge").classList.toggle("hidden", p === 0);
   $("#stSessions").textContent = S.sessions.length;
-  $("#tileSessions").textContent = S.sessions.filter(s => s.state === "running" || s.state === "waiting_approval").length;
+  $("#tileSessions").textContent = S.sessions.filter(s => {
+    const st = effectiveState(s);
+    return st === "running" || st === "waiting_approval";
+  }).length;
   $("#tileEvents").textContent = S.events.length;
   const kinds = new Set([...S.sessions.map(s => s.kind), ...S.agents.map(a => a.kind)].filter(Boolean));
   $("#stAgents").textContent = kinds.size;
@@ -1190,6 +1631,21 @@ function stripHTML(r){
   const risk = r.risk || "low";
   const sess = S.sessions.find(x => x.id === r.session_id);
   const armed = S.confirmArm.has(r.request_id);
+  const question = r.question || "";
+  const taskPrompt = r.task_prompt || "";
+  const sessionTitle = r.session_title || (sess && sess.title) || "";
+  const recent = Array.isArray(r.recent_messages) ? r.recent_messages : [];
+  const opts = Array.isArray(r.options) ? r.options : [];
+  const ctxRows = [];
+  if (question) ctxRows.push(`<div><span class="strip-label">${esc(t("用户问题"))}</span><div class="strip-context-line">${esc(question)}</div></div>`);
+  if (taskPrompt && taskPrompt !== question) ctxRows.push(`<div><span class="strip-label">${esc(t("任务描述"))}</span><div class="strip-context-line">${esc(taskPrompt)}</div></div>`);
+  if (sessionTitle) ctxRows.push(`<div><span class="strip-label">${esc(t("近期会话"))}</span><div class="strip-context-line">${esc(sessionTitle)}</div></div>`);
+  if (recent.length){
+    ctxRows.push(`<div><span class="strip-label">${esc(t("近期会话"))}</span><ul class="strip-recent">${recent.slice(-4).map(x => `<li>${esc((x && x.text) || "")}</li>`).join("")}</ul></div>`);
+  }
+  if (opts.length){
+    ctxRows.push(`<div><span class="strip-label">${esc(t("权限选项"))}</span><div class="opt-row">${opts.map(o => `<span class="opt-chip ${esc(String(o.kind||"").toLowerCase())}">${esc(o.optionId || "")}${o.name ? " · " + esc(o.name) : ""}</span>`).join("")}</div></div>`);
+  }
   return `
   <div class="strip ${sel ? "sel" : ""}" data-id="${esc(r.request_id)}" tabindex="0" role="button"
        aria-selected="${sel}" aria-label="${esc(tool)}">
@@ -1202,7 +1658,8 @@ function stripHTML(r){
     </div>
     ${cmd ? `<div class="strip-cmd">${esc(cmd)}</div>` : ""}
     ${r.reason ? `<div class="strip-meta">${esc(r.reason)}</div>` : ""}
-    <div class="strip-meta">${esc(r.session_id || "")}${sess && sess.cwd ? "  ·  " + esc(sess.cwd) : ""}  ·  <a href="#" class="linkbtn" data-action="openSession" data-id="${esc(r.session_id || "")}">${esc(t("查看会话"))}</a></div>
+    <div class="strip-meta">${esc(r.session_id || "")}${sess && sess.cwd ? "  ·  " + esc(sess.cwd) : (r.session_cwd ? "  ·  " + esc(r.session_cwd) : "")}  ·  <a href="#" class="linkbtn" data-action="openSession" data-id="${esc(r.session_id || "")}">${esc(t("查看会话"))}</a></div>
+    ${ctxRows.length ? `<div class="strip-context">${ctxRows.join("")}</div>` : ""}
     ${answerable ? `<div class="dec-row">
       <button class="dec allow" data-dec="allow" data-id="${esc(r.request_id)}">
         <span class="k"><span class="keynum">1</span>${esc(t("放行一次"))}</span>
@@ -1258,19 +1715,22 @@ function renderBoard(){
   rb.innerHTML = recent.length ? recent.map(evHTML).join("") : `<div class="empty">${esc(t("暂无数据"))}</div>`;
 }
 
-function evHTML(e){
+function eventTextParts(e){
   const p = e.payload || {};
-  let txt = "", detail = "";
   switch(e.type){
-    case "permission_request": txt = `${label(kindOf(e.agent, e.session_id))} · ${p.tool||""}`; detail = p.command || p.request_id || ""; break;
-    case "permission_resolved": txt = `${p.outcome||""} · ${p.decided_by||""}`; detail = p.rule_scope && p.rule_scope !== "none" ? "rule_scope=" + p.rule_scope : (p.decision || ""); break;
-    case "status": txt = `${label(kindOf(e.agent, e.session_id))} → ${p.state||""}`; detail = e.session_id || ""; break;
-    case "tool_call": txt = `${p.tool||""}${p.action ? " · " + p.action : ""}`; detail = p.command || p.call_id || ""; break;
-    case "tool_result": txt = `${p.tool||""} · result`; detail = p.call_id || ""; break;
-    case "task": txt = `${p.action||"task"} · ${p.method||""}`; detail = p.request_id || ""; break;
-    case "error": txt = p.message ? String(p.message).slice(0,140) : "error"; detail = ""; break;
-    default: txt = e.type; detail = p.request_id || "";
+    case "permission_request": return [`${label(kindOf(e.agent, e.session_id))} · ${p.tool||""}`, p.command || p.request_id || ""];
+    case "permission_resolved": return [`${p.outcome||""} · ${p.decided_by||""}`, p.rule_scope && p.rule_scope !== "none" ? "rule_scope=" + p.rule_scope : (p.decision || "")];
+    case "status": return [`${label(kindOf(e.agent, e.session_id))} → ${p.state||""}`, e.session_id || ""];
+    case "tool_call": return [`${p.tool||""}${p.action ? " · " + p.action : ""}`, p.command || p.call_id || ""];
+    case "tool_result": return [`${p.tool||""} · result`, p.call_id || ""];
+    case "task": return [`${p.action||"task"} · ${p.method||""}`, p.request_id || ""];
+    case "error": return [p.message ? String(p.message).slice(0,140) : "error", ""];
+    default: return [e.type, p.request_id || ""];
   }
+}
+
+function evHTML(e){
+  const [txt, detail] = eventTextParts(e);
   return `<div class="ev">
     <span class="ev-time">${esc(fmtTime(e.ts))}</span>
     <span class="ev-kind">${esc(e.type)}</span>
@@ -1304,17 +1764,22 @@ function renderSessions(){
     // C-4: managed sessions WITH a captured agent session id are resumable
     // (native resume targets agentSessionId); only legacy rows (no id) stay hint-only.
     const managedTask = String(s.id||"").startsWith("task-") && !s.agentSessionId;
+    // A stale (疑似失联) session has no live agent to resume; managed sessions
+    // without an agent session id have nothing native to resume either.
+    const dead = effectiveState(s) === "dead";
+    const canContinue = !dead && !managedTask;
+    const canFork = !dead;
     const open = S.openSession === s.id;
     return `
     <div class="row" data-action="toggleSession" data-id="${esc(s.id)}" style="cursor:pointer">
       <div class="grow">
-        <div class="t1">${esc(s.id)}${s.title ? " · " + esc(s.title) : ""}</div>
+        <div class="t1" title="${esc(s.id)}">${esc(shortId(s.id))}${s.title ? " · " + esc(s.title) : ""}</div>
         <div class="t2">${esc(label(s.kind))} · ${esc(s.cwd||"")} · ${t("会话")}${" "}${s.turns != null ? s.turns : "—"}</div>
       </div>
       ${sessionPill(s)}
-      <button class="btn" data-action="sessionContinue" data-id="${esc(s.id)}">${esc(t("继续此会话"))}</button>
-      <button class="btn" data-action="sessionFork" data-id="${esc(s.id)}" title="${esc(t("以当前会话为父创建新会话（默认不 fork，此为显式操作）"))}">${esc(t("分叉继续"))}</button>
-      ${canTerm && !managedTask ? `<button class="btn" data-action="sessionTerminal" data-id="${esc(s.id)}">${esc(t("在系统终端打开"))}</button>`
+      <button class="btn" data-action="sessionContinue" data-id="${esc(s.id)}" ${canContinue ? "" : "disabled"} title="${esc(canContinue ? t("继续此会话") : dead ? t("疑似失联会话不可继续") : t("托管会话不可直接继续"))}">${esc(t("继续此会话"))}</button>
+      <button class="btn" data-action="sessionFork" data-id="${esc(s.id)}" ${canFork ? "" : "disabled"} title="${esc(canFork ? t("以当前会话为父创建新会话（默认不 fork，此为显式操作）") : t("疑似失联会话不可继续"))}">${esc(t("分叉继续"))}</button>
+      ${canTerm && !managedTask && !dead ? `<button class="btn" data-action="sessionTerminal" data-id="${esc(s.id)}">${esc(t("在系统终端打开"))}</button>`
         : (canTerm ? `<span class="t2" title="${esc(t("托管会话无法直接 resume（Hub 合成 ID，agent 不认识）；可用「继续此会话」重新派发"))}">${esc(t("托管会话不可直接 resume"))}</span>` : "")}
     </div>
     ${open ? sessionDetailHTML(s) : ""}`;
@@ -1412,8 +1877,10 @@ function sessionDetailHTML(s){
     </div>` : "";
   return `
   <div style="background:var(--surface2);border-bottom:1px solid var(--line)">
-    <div style="padding:10px 16px">
-      <div class="strip-meta">${t("会话详情")} · ${esc(label(s.kind))} · ${esc(s.cwd||"")} · origin=${esc(s.origin||"—")}${s.parent ? " · fork←" + esc(s.parent) : ""} · tokens ${s.tokensIn||0}/${s.tokensOut||0}</div>
+    <div style="padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <div class="strip-meta" style="margin-right:auto">${t("会话详情")} · ${esc(label(s.kind))} · ${esc(s.cwd||"")} · origin=${esc(s.origin||"—")}${s.parent ? " · fork←" + esc(s.parent) : ""} · tokens ${s.tokensIn||0}/${s.tokensOut||0}</div>
+      <button class="btn" data-action="exportSession" data-id="${esc(s.id)}" data-format="json" title="${esc(t("导出 JSON"))}">JSON</button>
+      <button class="btn" data-action="exportSession" data-id="${esc(s.id)}" data-format="md" title="${esc(t("导出 Markdown"))}">MD</button>
     </div>
     ${promptBlock}
     ${talkBubbles(s.id)}
@@ -1453,26 +1920,206 @@ async function refreshSessions(){
       last: (s.updatedAt || 0) * 1000, created: (s.createdAt || 0) * 1000
     }));
     renderAll();
-  } catch(e){ toast(String(e.message||e)); }
+  } catch(e){ toast(friendlyError(e)); }
+}
+
+function filteredEvents(){
+  return S.events.filter(e => {
+    if (S.eventFilterType !== "all" && e.type !== S.eventFilterType) return false;
+    if (S.eventFilterSession !== "all" && e.session_id !== S.eventFilterSession) return false;
+    return true;
+  }).sort((a, b) => (a.ts || 0) - (b.ts || 0));
 }
 
 function renderTimeline(){
   const b = $("#timeline");
-  if (!S.events.length){ b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`; return; }
-  b.innerHTML = S.events.slice(-300).reverse().map(evHTML).join("");
+  const events = filteredEvents();
+  if (!events.length){ b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`; return; }
+  b.innerHTML = events.slice(-300).reverse().map(evHTML).join("");
 }
 
+function refreshEventSessionFilter(){
+  const sel = $("#eventSessionFilter");
+  if (!sel) return;
+  const ids = new Set([...S.sessions.map(s => s.id), ...S.events.map(e => e.session_id).filter(Boolean)]);
+  const current = sel.value || "all";
+  sel.innerHTML = `<option value="all" data-i18n="event.allSessions">${esc(t("全部会话"))}</option>` +
+    [...ids].map(id => `<option value="${esc(id)}">${esc(id)}</option>`).join("");
+  sel.value = ids.has(current) ? current : "all";
+  S.eventFilterSession = sel.value;
+  localize();
+}
+
+// The live ring only holds the daemon session; the durable audit lives in
+// SQLite. Explicitly load history instead of implying "含历史" in an empty view.
+async function loadEventHistory(reset){
+  const btn = $("#btnTimelineHistory");
+  if (!btn) return;
+  if (reset) S.eventCursor = "";
+  btn.disabled = true;
+  try {
+    const params = new URLSearchParams({limit: "200"});
+    if (S.eventFilterType !== "all") params.set("type", S.eventFilterType);
+    if (S.eventFilterSession !== "all") params.set("session", S.eventFilterSession);
+    if (S.eventCursor) params.set("before", S.eventCursor);
+    const j = await api("/api/events?" + params.toString());
+    const seen = new Set(S.events.map(eventDedupeKey));
+    for (const e of (j.events || [])){
+      const k = eventDedupeKey(e);
+      if (k && seen.has(k)) continue;
+      S.events.push(e);
+      if (k) { seen.add(k); S.seenEventKeys.add(k); }
+    }
+    S.events.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    S.eventCursor = j.next_cursor || "";
+    S.eventHasMore = !!S.eventCursor;
+    btn.dataset.i18n = S.eventHasMore ? "event.loadMore" : "stream.history";
+    btn.textContent = t(S.eventHasMore ? "加载更多" : "加载历史");
+    S.eventHistoryLoaded = true;
+    renderTimeline(); renderCounts(); refreshEventSessionFilter();
+    toast(t(reset ? "已加载历史事件" : "已加载更多事件"));
+  } catch(e){ toast(friendlyError(e)); }
+  finally { btn.disabled = false; }
+}
+
+function csvCell(v){
+  const s = v === undefined || v === null ? "" : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function exportEventsCSV(){
+  try {
+    const rows = [["event_id", "ts", "type", "session_id", "agent", "text", "detail"]];
+    for (const e of filteredEvents()){
+      const [txt, detail] = eventTextParts(e);
+      rows.push([e.event_id || e.id || "", e.ts || "", e.type || "", e.session_id || "", e.agent?.kind || "", txt, detail]);
+    }
+    const csv = "\ufeff" + rows.map(r => r.map(csvCell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"}));
+    const a = document.createElement("a");
+    const d = new Date();
+    const stamp = d.getFullYear() + String(d.getMonth()+1).padStart(2,"0") + String(d.getDate()).padStart(2,"0") + "-" + String(d.getHours()).padStart(2,"0") + String(d.getMinutes()).padStart(2,"0");
+    a.href = url; a.download = "events-" + stamp + ".csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(t("已导出"));
+  } catch(e){ toast(t("导出失败")); }
+}
+
+function fmtAuditTime(ts){
+  if (!ts) return "";
+  const n = Number(ts);
+  const d = new Date(n > 1e12 ? n : n * 1000);
+  if (isNaN(d)) return "";
+  return d.toLocaleTimeString("zh-CN",{hour12:false}) + " " + d.toLocaleDateString("zh-CN");
+}
 function renderRules(){
-  const b = $("#ruleBody");
-  if (!S.rules.length){ b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`; return; }
+  const b = $("#ruleBody"), c = $("#ruleCount");
+  if (c) c.textContent = String(S.rules.length);
+  if (!S.rules.length){ b.innerHTML = `<div class="empty-inline">${esc(t("无匹配规则"))}</div>`; return; }
   b.innerHTML = S.rules.map(r => `
     <div class="rule-row">
       <div class="grow">
         <span class="rule-key">${esc(r.tool)}${r.arg_pattern && r.arg_pattern !== "*" ? "(" + esc(r.arg_pattern) + ")" : ""}</span>
-        <span class="rule-meta">  ${esc(label(r.agent_kind))}  ·  ${esc(r.scope)}${r.session_id ? "  ·  " + esc(r.session_id) : ""}</span>
+        <span class="rule-meta">  ${esc(label(r.agent_kind))}  ·  ${esc(r.scope)}${r.session_id ? "  ·  " + esc(r.session_id) : ""}${r.created_at ? "  ·  " + esc(new Date(r.created_at).toLocaleString()) : ""}</span>
       </div>
-      <button class="linkbtn" data-action="delRule" data-id="${esc(r.id)}">${esc(t("删除"))}</button>
+      <div class="rule-actions">
+        <button class="linkbtn" data-action="editRule" data-id="${esc(r.id)}">${esc(t("编辑"))}</button>
+        <button class="linkbtn" data-action="delRule" data-id="${esc(r.id)}">${esc(t("删除"))}</button>
+      </div>
     </div>`).join("");
+}
+function renderApprovalMemory(){
+  const b = $("#memoryBody"), c = $("#memoryCount");
+  if (c) c.textContent = String(S.memory.length);
+  if (!S.memory.length){ b.innerHTML = `<div class="empty-inline">${esc(t("无匹配记忆"))}</div>`; return; }
+  b.innerHTML = S.memory.map(m => `
+    <div class="rule-row">
+      <div class="grow">
+        <span class="rule-key">${esc(m.decision === "deny" ? "✕ " : "✓ ")}${esc(label(m.agentKind))}/${esc(m.tool)}</span>
+        <span class="rule-meta">  ${esc(m.commandPattern || "*")}  ·  ${esc(m.scope || "always")}  ·  ${esc(m.confirmCount)} 次确认${m.updatedAt ? "  ·  " + esc(fmtAuditTime(m.updatedAt)) : ""}</span>
+      </div>
+      <div class="rule-actions">
+        <button class="linkbtn" data-action="editMemory" data-id="${esc(m.id)}">${esc(t("编辑"))}</button>
+        <button class="linkbtn" data-action="delMemory" data-id="${esc(m.id)}">${esc(t("删除"))}</button>
+      </div>
+    </div>`).join("");
+}
+function renderApprovals(){
+  const b = $("#approvalBody"), c = $("#approvalCount");
+  if (c) c.textContent = String(S.approvals.length);
+  if (!S.approvals.length){ b.innerHTML = `<div class="empty-inline">${esc(t("无审批记录"))}</div>`; return; }
+  b.innerHTML = S.approvals.slice(0, 100).map(a => `
+    <div class="rule-row">
+      <div class="grow">
+        <span class="rule-key">${esc(a.decision === "deny" ? "✕ " : "✓ ")}${esc(a.type || "user")}</span>
+        <span class="rule-meta">  ${esc(a.sessionId || "")}  ·  ${esc(a.decisionBy || "")}  ·  ${esc(fmtAuditTime(a.decidedAt))}${a.notes ? "  ·  " + esc(a.notes) : ""}</span>
+      </div>
+    </div>`).join("");
+}
+function ruleQuery(){
+  const q = $("#ruleSearch") ? $("#ruleSearch").value.trim() : "";
+  const scope = $("#ruleScopeFilter") ? $("#ruleScopeFilter").value : "all";
+  return "?q=" + encodeURIComponent(q) + (scope === "all" ? "" : "&scope=" + encodeURIComponent(scope));
+}
+async function refreshRules(){
+  try {
+    const j = await api("/api/rules" + ruleQuery());
+    S.rules = j.rules || [];
+    renderRules();
+  } catch(e){ /* keep the last-known rules on transient errors */ }
+}
+async function refreshApprovalMemory(){
+  try { const j = await api("/api/approval-memory" + ruleQuery()); S.memory = j.approvalMemory || []; renderApprovalMemory(); }
+  catch(e){}
+}
+async function refreshApprovals(){
+  try { const j = await api("/api/approvals?limit=100" + ruleQuery().replace("?", "&")); S.approvals = j.approvals || []; renderApprovals(); }
+  catch(e){}
+}
+async function downloadApiFile(path, filename){
+  try {
+    const r = await fetch(path, {headers: {"Authorization": "Bearer " + TOKEN}});
+    if (!r.ok) throw new Error(String(r.status));
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(t("已导出"));
+  } catch(e){ toast(t("导出失败")); }
+}
+function openEditor(kind, id){
+  const isRule = kind === "rule";
+  const item = isRule ? S.rules.find(r => r.id === id) : S.memory.find(m => String(m.id) === String(id));
+  if (!item) return;
+  const f = $("#editForm");
+  f.dataset.kind = kind;
+  $("#editId").value = id;
+  $("#editAgent").value = isRule ? (item.agent_kind || "") : (item.agentKind || "");
+  $("#editTool").value = item.tool || "";
+  $("#editPattern").value = isRule ? (item.arg_pattern || "") : (item.commandPattern || "");
+  $("#editScope").value = (isRule ? (item.scope || "").split(" · ").pop() : item.scope) === "session" ? "session" : "always";
+  $("#editDecision").value = isRule ? "allow" : (item.decision || "allow");
+  $("#editSession").value = isRule ? (item.session_id || "") : "";
+  $("#editTitle").dataset.i18n = isRule ? "edit.rule" : "edit.memory";
+  $("#editTitle").textContent = t($("#editTitle").dataset.i18n);
+  $("#editModal").classList.remove("hidden");
+}
+function closeEditor(){ $("#editModal").classList.add("hidden"); }
+async function saveEditor(ev){
+  ev.preventDefault();
+  const f = $("#editForm"), isRule = f.dataset.kind === "rule", id = $("#editId").value;
+  const scope = $("#editScope").value;
+  const body = isRule
+    ? JSON.stringify({tool:$("#editTool").value.trim(), arg_pattern:$("#editPattern").value.trim() || "*", agent_kind:$("#editAgent").value.trim(), scope, session_id:$("#editSession").value.trim(), effect:"allow"})
+    : JSON.stringify({agentKind:$("#editAgent").value.trim(), tool:$("#editTool").value.trim(), commandPattern:$("#editPattern").value.trim() || "*", decision:$("#editDecision").value, scope, confirmCount:(S.memory.find(m => String(m.id) === String(id)) || {}).confirmCount ?? 2});
+  try {
+    await api("/api/" + (isRule ? "rules/" + encodeURIComponent(id) : "approval-memory/" + encodeURIComponent(id)),
+      {method:"PUT", body, idempotencyKey:"edit-" + f.dataset.kind + "-" + id + "-" + crypto.randomUUID()});
+    closeEditor();
+    toast(t("保存成功"));
+    await refreshRules(); await refreshApprovalMemory(); await refreshApprovals();
+    broadcastLocal(isRule ? "rules.changed" : "approval-memory.changed", {id});
+  } catch(e){ toast(friendlyError(e)); }
 }
 
 /* ---------- notifications + continue ---------- */
@@ -1512,6 +2159,15 @@ function renderNotify(){
     else if (S.notifyFeishuConfigured) fei.textContent = t("已配置") + " · " + t("尾号") + " " + (S.notifyFeishuTail || "—");
     else fei.textContent = t("未配置");
   }
+  const wc = $("#cfgNotifyWecom");
+  if (wc){
+    if (S.notifyWecomConfigured === null) wc.textContent = t("未知");
+    else if (S.notifyWecomConfigured) wc.textContent = t("已配置") + " · " + t("尾号") + " " + (S.notifyWecomTail || "—");
+    else wc.textContent = t("未配置");
+  }
+  const tc = $("#cfgNotifyTaskCompletion");
+  if (tc) tc.textContent = S.notifyTaskCompletion === null ? t("未知")
+    : (S.notifyTaskCompletion ? t("已开启") : t("未配置"));
 }
 
 function urlB64ToUint8Array(base64String){
@@ -1572,6 +2228,9 @@ async function loadNotifyStatus(){
     const j = await api("/api/notify/status");
     S.notifyFeishuConfigured = !!j.feishu;
     S.notifyFeishuTail = typeof j.feishu_tail === "string" ? j.feishu_tail : "";
+    S.notifyWecomConfigured = !!j.wecom;
+    S.notifyWecomTail = typeof j.wecom_tail === "string" ? j.wecom_tail : "";
+    S.notifyTaskCompletion = typeof j.task_completion === "boolean" ? j.task_completion : null;
     S.vapidPublicKey = typeof j.vapid_public_key === "string" ? j.vapid_public_key : "";
     S.pushSupported = !!j.push;
     const ret = $("#cfgRetention");
@@ -1579,6 +2238,9 @@ async function loadNotifyStatus(){
   } catch(e){
     S.notifyFeishuConfigured = null; // unknown — never break the first paint
     S.notifyFeishuTail = "";
+    S.notifyWecomConfigured = null;
+    S.notifyWecomTail = "";
+    S.notifyTaskCompletion = null;
   }
   renderNotify();
 }
@@ -1616,16 +2278,20 @@ async function sendContinue(){
     closeContinue();
     refreshSessions();
     if (j && (j.mode === "task-redispatch" || j.mode === "session-resume")) refreshTasks();
-  } catch(e){ toast(String(e.message||e)); }
+  } catch(e){ toast(friendlyError(e)); }
   finally { if (btn) btn.disabled = false; }
 }
 async function testNotify(){
   const btn = $("#btnNotifyTest");
   if (btn) btn.disabled = true;
+  const sel = $("#notifyTestChannel");
+  const ch = sel ? String(sel.value || "") : "";
   try {
-    await api("/api/notify/test", {method:"POST", body: JSON.stringify({text:"AgentHub 通知测试"})});
-    toast(t("飞书测试消息已发送"));
-  } catch(e){ toast(String(e.message||e)); }
+    const body = {text: "AgentHub 通知测试"};
+    if (ch) body.channel = ch;
+    await api("/api/notify/test", {method:"POST", body: JSON.stringify(body)});
+    toast(t("通知测试已发送") + (ch ? " · " + t(ch === "feishu" ? "飞书" : "企业微信") : ""));
+  } catch(e){ toast(friendlyError(e)); }
   finally { if (btn) btn.disabled = false; }
 }
 
@@ -1637,25 +2303,39 @@ async function decide(id, choice, note){
   const decMap = {allow:"allow_once", allowSession:"allow_session", allowAlways:"allow_always", deny:"reject_once"};
   const body = {decision: decMap[choice] || choice, note: note || ""};
   if (choice === "allowAlways" && S.confirmArm.has(id)) body.confirm = true;
+  let res;
   try {
-    const res = await api("/api/permission-requests/" + encodeURIComponent(id) + "/decision",
-      {method:"POST", body: JSON.stringify(body)});
-    if (res && res.requiresConfirmation){
-      S.confirmArm.add(id);
-      toast(t("永久放行需要二次确认：请再点击一次「放行 Always」"));
-      renderQueue();
-      return;
-    }
-    S.pending.delete(id);
-    S.confirmArm.delete(id);
-    if (S.selected === id) S.selected = [...S.pending.keys()][0] || null;
-    renderAll();
-    // Session/always verdicts become rules — keep the 规则 view honest
-    // without waiting for the next full reload (决策闭环 §3.2).
-    if (choice === "allowAlways" || choice === "allowSession"){
-      try { S.rules = (await api("/api/rules")).rules || []; renderRules(); } catch(e){}
-    }
-  } catch(e){ toast(String(e.message||e)); }
+    // Idempotency-Key: a retry or double-click replays the captured verdict
+    // instead of erroring; the daemon dedupes on (method,path,key) for 24h.
+    res = await api("/api/permission-requests/" + encodeURIComponent(id) + "/decision",
+      {method:"POST", body: JSON.stringify(body), idempotencyKey: "decision-" + id + "-" + choice + "-" + (body.confirm ? "confirm" : "first")});
+  } catch(e){
+    // Another tab may have decided the same request first. The daemon returns
+    // 409 with the persisted verdict; treat it as success so the console
+    // converges instead of showing a conflict error.
+    if (e.status === 409 && e.body && e.body.alreadyResolved){
+      res = e.body;
+      toast(t("该请求已由其他标签页处理，已同步最近结果"));
+    } else { toast(friendlyError(e)); return; }
+  }
+  if (res && res.requiresConfirmation){
+    S.confirmArm.add(id);
+    toast(t("永久放行需要二次确认：请再点击一次「放行 Always」"));
+    renderQueue();
+    return;
+  }
+  S.pending.delete(id);
+  S.confirmArm.delete(id);
+  if (S.selected === id) S.selected = [...S.pending.keys()][0] || null;
+  renderAll();
+  // Cross-tab convergence: other tabs drop the request from their queue and
+  // reload rules/memory immediately instead of waiting for their own WS ping.
+  broadcastLocal("permission.resolved", {requestId: id, decision: body.decision});
+  // Session/always verdicts become rules — keep the 规则 view honest
+  // without waiting for the next full reload (决策闭环 §3.2).
+  if (choice === "allowAlways" || choice === "allowSession" || (res && (res.decision === "allow_session" || res.decision === "allow_always"))){
+    try { S.rules = (await api("/api/rules")).rules || []; renderRules(); } catch(e){}
+  }
 }
 function openDeny(id){
   S.denyFor = id;
@@ -1674,6 +2354,7 @@ function setView(v){
   $$(".navbtn[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   if (v === "tasks") refreshTasks();
   if (v === "sessions") refreshSessions();
+  if (v === "rules") { refreshRules(); refreshApprovalMemory(); refreshApprovals(); }
 }
 function toast(msg){
   const wrap = $("#toasts");
@@ -1732,10 +2413,30 @@ document.addEventListener("click", e => {
   }
   const a = e.target.closest("[data-action]")?.dataset.action;
   if (a === "delRule"){
-    const id = e.target.closest("[data-action]").dataset.id;
-    api("/api/rules/" + encodeURIComponent(id), {method:"DELETE"})
-      .then(() => { S.rules = S.rules.filter(r => String(r.id) !== String(id)); renderRules(); })
-      .catch(err => toast(String(err.message||err)));
+    const el = e.target.closest("[data-action]");
+    const id = el.dataset.id;
+    el.disabled = true;
+    api("/api/rules/" + encodeURIComponent(id),
+      {method:"DELETE", idempotencyKey: "rule-del-" + id})
+      .then(() => { refreshRules(); broadcastLocal("rules.changed", {id}); toast(t("规则已删除")); })
+      .catch(err => toast(friendlyError(err)))
+      .finally(() => { el.disabled = false; });
+  }
+  if (a === "editRule"){
+    openEditor("rule", e.target.closest("[data-action]").dataset.id);
+  }
+  if (a === "editMemory"){
+    openEditor("memory", e.target.closest("[data-action]").dataset.id);
+  }
+  if (a === "delMemory"){
+    const el = e.target.closest("[data-action]");
+    const id = el.dataset.id;
+    el.disabled = true;
+    api("/api/approval-memory/" + encodeURIComponent(id),
+      {method:"DELETE", idempotencyKey: "memory-del-" + id})
+      .then(() => { refreshApprovalMemory(); broadcastLocal("approval-memory.changed", {id}); toast(t("审批记忆已删除")); })
+      .catch(err => toast(friendlyError(err)))
+      .finally(() => { el.disabled = false; });
   }
   if (a === "sessionContinue"){
     const el = e.target.closest('[data-action="sessionContinue"]');
@@ -1752,17 +2453,38 @@ document.addEventListener("click", e => {
   }
   if (a === "openSession"){
     // 放行条 → 会话视图跳转入口 (PRD F8: 三处入口之一)
-    S.openSession = e.target.closest("[data-action]").dataset.id;
-    fetchToolCalls(S.openSession).then(renderSessions);
-    fetchSessionEvents(S.openSession).then(renderSessions);
+    const sid = e.target.closest("[data-action]").dataset.id;
+    S.openSession = sid;
+    fetchToolCalls(sid).then(renderSessions);
+    fetchSessionEvents(sid).then(renderSessions);
     setView("sessions");
+    // The target row must be visibly located, not just switch tabs.
+    setTimeout(() => {
+      const row = document.querySelector('#sessionBody .row[data-id="' + CSS.escape(sid) + '"]');
+      if (row){
+        row.scrollIntoView({block:"center", behavior:"smooth"});
+        row.classList.remove("flash");
+        void row.offsetWidth;
+        row.classList.add("flash");
+        setTimeout(() => row.classList.remove("flash"), 1700);
+      }
+    }, 90);
+  }
+  if (a === "copyId"){
+    const el = e.target.closest('[data-action="copyId"]');
+    if (!el) return;
+    copyText(el.dataset.id || "").then(ok => toast(t(ok ? "ID 已复制" : "复制失败，请手动选择")));
+  }
+  if (a === "exportSession"){
+    const el = e.target.closest("[data-action]");
+    if (el && !el.disabled) downloadExport(el.dataset.id, el.dataset.format);
   }
   if (a === "sessionFork"){
     const el = e.target.closest('[data-action="sessionFork"]');
     if (!el) return;
     api("/api/sessions/" + encodeURIComponent(el.dataset.id) + "/fork", {method:"POST"})
       .then(() => { toast(t("已创建分叉会话")); refreshSessions(); })
-      .catch(err => toast(String(err.message||err)));
+      .catch(err => toast(friendlyError(err)));
   }
   if (a === "sessionTerminal"){
     const el = e.target.closest('[data-action="sessionTerminal"]');
@@ -1829,7 +2551,7 @@ $("#btnTaskDispatch").addEventListener("click", async () => {
       $("#cwd-recent-select").value = cwd;
     } catch(e){}
     refreshTasks();
-  } catch(e){ toast(String(e.message||e)); }
+  } catch(e){ toast(friendlyError(e)); }
   finally { btn.disabled = false; }
 });
 
@@ -1855,7 +2577,7 @@ $("#btnPickCwd").addEventListener("click", async () => {
         await refreshRecentCWD();
       } catch(e){ /* 记忆失败不阻塞派发 */ }
     }
-  } catch(e){ toast(String(e.message||e)); }
+  } catch(e){ toast(friendlyError(e)); }
 });
 
 /* 重新拉取最近路径，填充 datalist + 显式下拉 */
@@ -1914,7 +2636,7 @@ async function fsBrowse(path){
       b.addEventListener("click", () => fsBrowse(e.path));
       box.appendChild(b);
     }
-  } catch(e){ toast(String(e.message||e)); }
+  } catch(e){ toast(friendlyError(e)); }
 }
 
 async function openFSBrowser(){
@@ -1952,6 +2674,17 @@ async function openFSBrowser(){
   });
 }
 
+$("#authForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = $("#btnAuthSubmit");
+  btn.disabled = true;
+  try { await consoleLogin($("#authCode").value); }
+  catch(err){
+    if (err && err.code === "login_throttled" && err.retryAfter > 0) startAuthCooldown(err.retryAfter);
+    else $("#authError").textContent = friendlyError(err);
+  }
+  finally { if (!authCooldownTimer) btn.disabled = false; }
+});
 $("#fsUp").addEventListener("click", () => { if (fsParent) fsBrowse(fsParent); });
 // P2-7 (R3-F2): type a path, press Enter, jump straight there.
 $("#fsJump").addEventListener("keydown", e => {
@@ -1964,24 +2697,67 @@ $("#fsCancel").addEventListener("click", () => fsFinish(null));
 $("#fsClose").addEventListener("click", () => fsFinish(null));
 $("#fsModal").addEventListener("click", e => { if (e.target === $("#fsModal")) fsFinish(null); });
 $("#btnTasksRefresh").addEventListener("click", refreshTasks);
+$("#taskFilter").addEventListener("change", e => { S.taskFilter = e.target.value; renderTasks(); });
+$("#btnTimelineHistory").addEventListener("click", () => loadEventHistory(false));
+$("#btnEventsCsv").addEventListener("click", exportEventsCSV);
+const refreshRuleViews = () => { refreshRules(); refreshApprovalMemory(); refreshApprovals(); };
+$("#btnRulesRefresh").addEventListener("click", refreshRuleViews);
+$("#btnRulesCsv").addEventListener("click", () => downloadApiFile("/api/rules/export" + ruleQuery(), "agenthub-rules.csv"));
+$("#btnMemoryCsv").addEventListener("click", () => downloadApiFile("/api/approval-memory/export" + ruleQuery(), "agenthub-approval-memory.csv"));
+let ruleSearchTimer;
+$("#ruleSearch").addEventListener("input", () => { clearTimeout(ruleSearchTimer); ruleSearchTimer = setTimeout(refreshRuleViews, 250); });
+$("#ruleScopeFilter").addEventListener("change", refreshRuleViews);
+$("#editForm").addEventListener("submit", saveEditor);
+$("#editCancel").addEventListener("click", closeEditor);
+$("#editModal").addEventListener("click", e => { if (e.target === $("#editModal")) closeEditor(); });
+$("#eventTypeFilter").addEventListener("change", e => {
+  S.eventFilterType = e.target.value || "all";
+  S.eventCursor = ""; S.eventHasMore = false;
+  renderTimeline();
+  loadEventHistory(true);
+});
+$("#eventSessionFilter").addEventListener("change", e => {
+  S.eventFilterSession = e.target.value || "all";
+  S.eventCursor = ""; S.eventHasMore = false;
+  renderTimeline();
+  loadEventHistory(true);
+});
+async function copyText(text){
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+    else {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+      if (!document.execCommand("copy")) throw new Error("copy denied");
+      ta.remove();
+    }
+    return true;
+  } catch(e){ return false; }
+}
+
+$("#btnTokenCopy").addEventListener("click", async () => {
+  const ok = await copyText(TOKEN || "");
+  toast(t(ok ? "访问 token 已复制" : "复制失败，请手动选择"));
+});
 $("#btnQueuePause").addEventListener("click", async () => {
-  try { await api("/api/tasks/queue/pause", {method:"POST"}); S.tasksPaused = true; renderTasks(); toast(t("已暂停派发")); } catch(e){ toast(String(e.message||e)); }
+  try { await api("/api/tasks/queue/pause", {method:"POST"}); S.tasksPaused = true; renderTasks(); toast(t("已暂停派发")); } catch(e){ toast(friendlyError(e)); }
 });
 $("#btnQueueResume").addEventListener("click", async () => {
-  try { await api("/api/tasks/queue/resume", {method:"POST"}); S.tasksPaused = false; renderTasks(); refreshTasks(); toast(t("已恢复派发")); } catch(e){ toast(String(e.message||e)); }
+  try { await api("/api/tasks/queue/resume", {method:"POST"}); S.tasksPaused = false; renderTasks(); refreshTasks(); toast(t("已恢复派发")); } catch(e){ toast(friendlyError(e)); }
 });
 document.addEventListener("click", e => {
   const a = e.target.closest('[data-action="taskRetry"]');
   if (a){
     api("/api/tasks/" + encodeURIComponent(a.dataset.id) + "/retry", {method:"POST"})
       .then(() => { toast(t("重试已入队")); refreshTasks(); })
-      .catch(err => toast(String(err.message||err)));
+      .catch(err => toast(friendlyError(err)));
   }
   const c = e.target.closest('[data-action="taskCancel"]');
   if (c){
     api("/api/tasks/" + encodeURIComponent(c.dataset.id) + "/cancel", {method:"POST"})
       .then(() => { toast(t("已取消")); refreshTasks(); })
-      .catch(err => toast(String(err.message||err)));
+      .catch(err => toast(friendlyError(err)));
   }
 });
 $("#btnContinueCancel").addEventListener("click", closeContinue);
@@ -2001,6 +2777,10 @@ document.addEventListener("keydown", e => {
     return;
   }
   const k = e.key;
+  // Approval shortcuts act on the desk only; otherwise typing 1–4 or j/k on
+  // another view silently decides a request the user cannot even see.
+  const deskVisible = !!$("#view-desk") && !$("#view-desk").classList.contains("hidden");
+  if (!deskVisible) return;
   if (k === "1" || k === "2" || k === "3" || k === "4"){
     const id = S.selected || [...S.pending.keys()][0];
     if (!id) return;
@@ -2029,8 +2809,24 @@ document.addEventListener("keydown", e => {
 $("#cfgAddr").textContent = location.host;
 $("#cfgToken").textContent = TOKEN ? TOKEN.slice(0,4) + "…" + TOKEN.slice(-4) : "—";
 $("#cfgVersion").textContent = BOOT.version || "—";
+$("#cfgStartedAt").textContent = BOOT.startedAt ? t("进程启动于") + " " + new Date(BOOT.startedAt * 1000).toLocaleString() : "—";
 $("#slVer").textContent = BOOT.version || "";
 $("#stDaemon").textContent = "online";
+
+function startConsole(){
+  if (!S.bc) setupCrossTabSync();
+  localize();
+  renderAll();
+  refreshSessions();
+  connect();
+  $("#cfgToken").textContent = TOKEN ? TOKEN.slice(0,4) + "…" + TOKEN.slice(-4) : "—";
+  // Refresh before the 8h server-side TTL. Rotation is transparent to the UI.
+  // The interval is installed once; re-login after expiry must not stack timers.
+  if (!S.consoleStarted){
+    S.consoleStarted = true;
+    setInterval(renewConsoleSession, Math.max(60_000, (BOOT.sessionTTL || 28800) * 1000 - 300_000));
+  }
+}
 
 async function initialLoad(){
   try {
@@ -2038,7 +2834,11 @@ async function initialLoad(){
       api("/api/events"), api("/api/sessions"), api("/api/agents"), api("/api/rules")
     ]);
     S.events = (ev.events || []);
-    for (const e of S.events) e._ts = Date.parse(e.ts) || Date.now();
+    for (const e of S.events) {
+      e._ts = Date.parse(e.ts) || Date.now();
+      const key = eventDedupeKey(e);
+      if (key) S.seenEventKeys.add(key);
+    }
     S.sessions = (se.sessions || []).map(s => ({
       id: s.id, kind: s.agentKind || "claude_code", version: "", instance: "hub",
       cwd: s.cwd, turns: s.turns, state: mapState(s.status),
@@ -2050,6 +2850,9 @@ async function initialLoad(){
     S.agents = ag.agents || [];
     S.rules = ru.rules || [];
     // rebuild pending from unresolved permission_request events in the ring
+    // Rebuild the ledger from the authoritative ring + SQLite. Reset first so
+    // a re-login after expiry cannot resurrect a previously resolved request.
+    S.pending = new Map(); S.selected = null;
     S.resolvedIds = new Set();
     for (const e of S.events) if (e.type === "permission_resolved") S.resolvedIds.add(e.payload?.request_id);
     for (const e of S.events){
@@ -2074,7 +2877,7 @@ async function initialLoad(){
       }
     } catch(err){}
     if (S.pending.size && !S.selected) S.selected = [...S.pending.keys()][0];
-  } catch(e){ toast(String(e.message||e)); }
+  } catch(e){ toast(friendlyError(e)); }
 
   /* ---------- 最近工作目录记忆 ---------- */
   try {
@@ -2083,10 +2886,15 @@ async function initialLoad(){
     if (first) $("#task-cwd").value = first.value;
   } catch(e){ /* 非致命：忽略，用户仍可手动/原生选取 */ }
 
-  localize(); renderAll(); refreshSessions(); connect();
+  startConsole();
+  refreshApprovalMemory(); refreshApprovals();
   loadNotifyStatus(); // fire-and-forget; must never break the first paint
 
   /* ---------- terminal (local xterm.js + FitAddon + ConPTY + WS) ---------- */
+  // One-time UI wiring. A session-expiry re-login must not create a second
+  // Terminal in the same container or re-register the toolbar listeners.
+  if (S.termInit) return;
+  S.termInit = true;
   // xterm.js 5.5 + addon-fit are served locally from /vendor (no CDN, works
   // offline and on mobile). Manual WS binding: onData -> WS.send, onmessage ->
   // term.write. xterm 2.x helpers (term.fit / term.attach) no longer exist.
@@ -2155,9 +2963,13 @@ async function initialLoad(){
   document.getElementById('btnTermFocus').addEventListener('click', () => { if (term) term.focus(); });
 
 }
-initialLoad();
+if (TOKEN) {
+  initialLoad();
+} else {
+  showAuth();
+}
 // 假活检测需要时钟推进：每 30s 重算状态丸（PRD F4）。
-setInterval(() => { if (S.sessions.length) renderAll(); }, 30000);
+setInterval(() => { if (TOKEN && S.sessions.length) renderAll(); }, 30000);
 </script>
 </body>
 </html>

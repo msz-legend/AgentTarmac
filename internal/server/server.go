@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -43,6 +42,16 @@ type Server struct {
 	ptySessions   map[string]*pty.Session
 	ptyMu         sync.Mutex
 	fsBrowser     *fsBrowser
+	// Console auth: bootstrap code is one-time; browser tokens are short-lived.
+	bootstrapCode   string
+	bootstrapHash   string
+	consoleSessions map[string]*consoleSession
+	authThrottles   map[string]*authThrottle
+	authMu          sync.Mutex
+	// Idempotency cache for a handful of mutating console endpoints. Keyed by
+	// Idempotency-Key only (never a token); entries expire after 24h.
+	idem   map[string]*idempotencyEntry
+	idemMu sync.Mutex
 }
 
 //go:embed web
@@ -61,6 +70,10 @@ func NewServer(addr string, bridge *Bridge, store *acpclient.Store, token string
 		log:         logger,
 		platform:    platform.New(),
 		ptySessions: make(map[string]*pty.Session),
+		idem:        make(map[string]*idempotencyEntry),
+	}
+	if bridge != nil {
+		bridge.SetStore(store)
 	}
 	hs := &http.Server{
 		Addr:              addr,
@@ -68,6 +81,11 @@ func NewServer(addr string, bridge *Bridge, store *acpclient.Store, token string
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	s.http = hs
+	bootstrap, err := randomToken(6)
+	if err != nil {
+		bootstrap = "agenthub-local"
+	}
+	s.initConsoleAuth(bootstrap)
 	return s
 }
 
@@ -120,11 +138,55 @@ func (s *Server) EmitFrame(method string, params json.RawMessage) {
 		SessionID string `json:"sessionId"`
 	}
 	_ = json.Unmarshal(params, &ph)
+	broadcastParams := params
+	if method == "session/request_permission" {
+		// The live WS card must carry the same task/session context as the
+		// persisted event; otherwise the first approval looks bare until a
+		// full reload replays /api/events.
+		var p struct {
+			SessionID      string `json:"sessionId"`
+			RequestID      string `json:"requestId"`
+			Name           string `json:"name"`
+			Risk           string `json:"risk"`
+			CommandPattern string `json:"commandPattern"`
+			MainArg        string `json:"mainArg"`
+			Reason         string `json:"reason"`
+			Options        []struct {
+				OptionID string `json:"optionId"`
+				Name     string `json:"name"`
+				Kind     string `json:"kind"`
+			} `json:"options"`
+		}
+		if json.Unmarshal(params, &p) == nil {
+			cmd := p.MainArg
+			if cmd == "" {
+				cmd = p.CommandPattern
+			}
+			payload := map[string]any{
+				"sessionId": p.SessionID, "requestId": p.RequestID, "name": p.Name,
+				"risk": p.Risk, "commandPattern": p.CommandPattern, "mainArg": p.MainArg,
+				"reason": p.Reason, "options": p.Options,
+			}
+			for k, v := range s.bridge.permissionContext(p.SessionID) {
+				payload[k] = v
+			}
+			if payload["question"] == "" || payload["question"] == nil {
+				if q, ok := payload["task_prompt"].(string); ok && q != "" {
+					payload["question"] = q
+				} else if q, ok := payload["session_title"].(string); ok {
+					payload["question"] = q
+				}
+			}
+			if raw, err := json.Marshal(payload); err == nil {
+				broadcastParams = raw
+			}
+		}
+	}
 	s.bridge.broadcast(map[string]any{
 		"type":      "frame.out",
 		"ts":        time.Now().Unix(),
 		"method":    method,
-		"params":    params,
+		"params":    broadcastParams,
 		"agentKind": s.bridge.agentKindFor(ph.SessionID),
 	})
 	s.bridge.RecordFrameOut(method, params)
@@ -234,6 +296,9 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 
+	mux.HandleFunc("POST /api/auth/session", s.handleConsoleLogin)
+	mux.HandleFunc("POST /api/auth/refresh", s.auth(s.handleConsoleRefresh))
+	mux.HandleFunc("POST /api/auth/logout", s.auth(s.handleConsoleLogout))
 	mux.HandleFunc("POST /acp/frame", s.auth(s.handleFrame))
 	mux.HandleFunc("POST /api/hook/intake", s.auth(s.handleHookIntake))
 	mux.HandleFunc("POST /api/agent-requests", s.auth(s.handleAgentRequest))
@@ -252,10 +317,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions/{id}/terminal-ws", s.auth(s.handleSessionTerminalWS))
 	mux.HandleFunc("GET /api/tool-calls", s.auth(s.handleToolCalls))
 	mux.HandleFunc("GET /api/permission-requests", s.auth(s.handlePermissionRequests))
-	mux.HandleFunc("POST /api/permission-requests/{id}/decision", s.auth(s.handlePermissionDecision))
+	mux.HandleFunc("POST /api/permission-requests/{id}/decision", s.auth(s.idempotent(s.handlePermissionDecision)))
 	mux.HandleFunc("GET /api/approvals", s.auth(s.handleApprovals))
 	mux.HandleFunc("GET /api/approval-memory", s.auth(s.handleApprovalMemory))
-	mux.HandleFunc("DELETE /api/approval-memory/{id}", s.auth(s.handleDeleteApprovalMemory))
+	mux.HandleFunc("PUT /api/approval-memory/{id}", s.auth(s.handleUpdateApprovalMemory))
+	mux.HandleFunc("DELETE /api/approval-memory/{id}", s.auth(s.idempotent(s.handleDeleteApprovalMemory)))
+	mux.HandleFunc("GET /api/approval-memory/export", s.auth(s.handleApprovalMemoryExport))
 	mux.HandleFunc("GET /api/notifications", s.auth(s.handleNotifications))
 
 	// Web console data endpoints (UI 稿 §12.3 contract, adapted to this
@@ -263,7 +330,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.auth(s.handleEvents))
 	mux.HandleFunc("GET /api/agents", s.auth(s.handleAgents))
 	mux.HandleFunc("GET /api/rules", s.auth(s.handleRules))
-	mux.HandleFunc("DELETE /api/rules/{id}", s.auth(s.handleDeleteRule))
+	mux.HandleFunc("GET /api/rules/export", s.auth(s.handleRulesExport))
+	mux.HandleFunc("PUT /api/rules/{id}", s.auth(s.handleUpdateRule))
+	mux.HandleFunc("DELETE /api/rules/{id}", s.auth(s.idempotent(s.handleDeleteRule)))
 	mux.HandleFunc("GET /api/notify/status", s.auth(s.handleNotifyStatus))
 	mux.HandleFunc("POST /api/notify/test", s.auth(s.handleNotifyTest))
 	mux.HandleFunc("POST /api/push/subscribe", s.auth(s.handlePushSubscribe))
@@ -526,6 +595,19 @@ func (s *Server) handlePermissionDecision(w http.ResponseWriter, r *http.Request
 		writeBridgeError(w, err)
 		return
 	}
+	if res.AlreadyResolved {
+		// Second tab / delayed double click: the verdict is persisted, so the
+		// client should treat this as "already handled", not a conflict error.
+		// The distinction matters after a daemon restart, when the in-memory
+		// idempotency cache is empty: a retried request with the same key must
+		// still read as a successful replay instead of a 409.
+		if r.Header.Get(idempotencyHeader) != "" {
+			writeJSON(w, http.StatusOK, res)
+			return
+		}
+		writeJSON(w, http.StatusConflict, res)
+		return
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -536,7 +618,10 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"approvals": records})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"approvals": approvalViews(records, r.URL.Query()),
+		"limit":     limit,
+	})
 }
 
 func (s *Server) handleApprovalMemory(w http.ResponseWriter, r *http.Request) {
@@ -545,7 +630,7 @@ func (s *Server) handleApprovalMemory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"approvalMemory": mem})
+	writeJSON(w, http.StatusOK, map[string]any{"approvalMemory": approvalMemoryViews(mem, r.URL.Query())})
 }
 
 // handleDeleteApprovalMemory revokes a persisted verdict (Hub UI 撤销 action).
@@ -557,9 +642,16 @@ func (s *Server) handleDeleteApprovalMemory(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := s.store.DeleteApprovalMemory(r.Context(), id); err != nil {
+		// Same restart rationale as rule DELETE: a keyed retry may arrive after
+		// the in-memory idempotency cache was lost and the row is already gone.
+		if errors.Is(err, acpclient.ErrNotFound) && r.Header.Get(idempotencyHeader) != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alreadyDeleted": true})
+			return
+		}
 		writeBridgeError(w, err)
 		return
 	}
+	s.broadcastChange("approval-memory.changed", idStr)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -612,6 +704,18 @@ func sameOriginOK(r *http.Request) bool {
 	return false
 }
 
+// frameSeq extracts the seq stamped by Bridge.broadcast. Returns 0 for
+// non-broadcast frames (no seq), which are always forwarded.
+func frameSeq(raw []byte) uint64 {
+	var f struct {
+		Seq uint64 `json:"seq"`
+	}
+	if json.Unmarshal(raw, &f) != nil {
+		return 0
+	}
+	return f.Seq
+}
+
 // handleWS streams bridge events (frame.in / frame.out / permission.resolved)
 // to Hub UI listeners.
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
@@ -624,14 +728,41 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	events := s.bridge.Subscribe()
 	defer s.bridge.Unsubscribe(events)
 
-	// hello tells the client the subscription is live, so listeners that care
-	// about ordering can wait for it before triggering work.
-	if hello, err := json.Marshal(map[string]any{"type": "hello", "ts": time.Now().Unix()}); err == nil {
-		select {
-		case events <- append(hello, '\n'):
-		default:
+	// Reconnect replay: send frames with seq > lastSeq first, then a control
+	// hello that tells the client the current watermark. The hello is written
+	// directly to the socket (not injected into the events channel) so it can
+	// never be mistaken for an ordinary broadcast event.
+	var lastSeq uint64
+	if raw := r.URL.Query().Get("lastSeq"); raw != "" {
+		if n, err := strconv.ParseUint(raw, 10, 64); err == nil {
+			lastSeq = n
 		}
 	}
+	replay := s.bridge.ReplaySince(lastSeq)
+	for _, frame := range replay {
+		if err := conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			return
+		}
+		if err := conn.WriteMessage(websocket.TextMessage, frame); err != nil {
+			return
+		}
+	}
+	current := s.bridge.CurrentSeq()
+	if hello, err := json.Marshal(map[string]any{
+		"type": "hello", "kind": "control", "control": "hello",
+		"ts": time.Now().Unix(), "seq": current, "current_seq": current,
+		"replayed": len(replay),
+	}); err == nil {
+		if err := conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			return
+		}
+		if err := conn.WriteMessage(websocket.TextMessage, append(hello, '\n')); err != nil {
+			return
+		}
+	}
+	// Frames that landed between Subscribe and the replay snapshot are in
+	// both sources; drop the live copy so each seq is delivered once.
+	deliveredSeq := current
 
 	done := make(chan struct{})
 	go func() {
@@ -653,6 +784,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		case <-done:
 			return
 		case evt := <-events:
+			if seq := frameSeq(evt); seq != 0 && seq <= deliveredSeq {
+				continue
+			}
+			if seq := frameSeq(evt); seq > deliveredSeq {
+				deliveredSeq = seq
+			}
 			if err := conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
 				return
 			}
@@ -680,7 +817,10 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "missing bearer token")
 			return
 		}
-		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+		s.authMu.Lock()
+		ok := s.validTokenLocked(tok)
+		s.authMu.Unlock()
+		if !ok {
 			writeError(w, http.StatusUnauthorized, "invalid bearer token")
 			return
 		}

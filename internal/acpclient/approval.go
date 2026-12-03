@@ -85,6 +85,7 @@ type PermissionResolution struct {
 	Applied              bool   `json:"applied"`
 	Decision             string `json:"decision,omitempty"` // normalized decision id (allow_once …)
 	RequiresConfirmation bool   `json:"requiresConfirmation,omitempty"`
+	AlreadyResolved      bool   `json:"alreadyResolved,omitempty"`
 	Note                 string `json:"note,omitempty"`
 }
 

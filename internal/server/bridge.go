@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +42,18 @@ type Bridge struct {
 
 	evMu     sync.Mutex
 	uiEvents []UIEvent // in-memory ring backing GET /api/events (UI 稿 §11)
+
+	// WS replay: every broadcast gets a monotonic seq and a JSON snapshot.
+	// ReplaySince lets a reconnecting tab ask only for events it missed.
+	replayMu sync.Mutex
+	seq      uint64
+	replay   []replayFrame
+}
+
+// replayFrame is one raw WS frame buffered for reconnect replay.
+type replayFrame struct {
+	seq uint64
+	raw []byte
 }
 
 // Version is the daemon version surfaced in the console (settings + statusline).
@@ -81,6 +94,10 @@ func agentRef(kind string) *UIEventAgent {
 // (spec §11: the console replays the feed on load). Events are daemon-lifetime
 // only; the durable audit lives in SQLite (approval_history / tool_calls).
 const uiEventRingCap = 500
+
+// wsReplayCap bounds the WS replay window. Events older than this can still be
+// read from /api/events; the WS path only closes a short reconnect gap.
+const wsReplayCap = 500
 
 // newEventID generates a uuid-shaped event id (v7 ordering is not required
 // here; the ring preserves order).
@@ -258,6 +275,11 @@ func (b *Bridge) RecordFrameOut(method string, params json.RawMessage) {
 		IsComplete     bool   `json:"isComplete"`
 		Content        string `json:"content"`
 		Plan           string `json:"plan"`
+		Options        []struct {
+			OptionID string `json:"optionId"`
+			Name     string `json:"name"`
+			Kind     string `json:"kind"`
+		} `json:"options"`
 	}
 	if len(params) > 0 {
 		if err := json.Unmarshal(params, &p); err != nil {
@@ -270,18 +292,32 @@ func (b *Bridge) RecordFrameOut(method string, params json.RawMessage) {
 		if cmd == "" {
 			cmd = p.CommandPattern
 		}
-		b.recordUIEvent(UIEvent{Type: "permission_request", Risk: p.Risk, SessionID: p.SessionID,
-			Payload: map[string]any{
-				"request_id":     p.RequestID,
-				"tool":           p.Name,
-				"command":        cmd, // 命令原文（主参数），PRD F3 审批卡展示
-				"args_pattern":   p.CommandPattern,
-				"args_digest":    cmd,
-				"risk":           p.Risk,
-				"reason":         p.Reason,
-				"capabilities":   []string{"answerable"},
-				"rule_supported": true,
-			}})
+		payload := map[string]any{
+			"request_id":     p.RequestID,
+			"tool":           p.Name,
+			"command":        cmd, // 命令原文（主参数），PRD F3 审批卡展示
+			"args_pattern":   p.CommandPattern,
+			"args_digest":    cmd,
+			"risk":           p.Risk,
+			"reason":         p.Reason,
+			"capabilities":   []string{"answerable"},
+			"rule_supported": true,
+			"options":        p.Options,
+		}
+		// P0: an approval card must answer "what was I asking the agent to do"
+		// and "what is it asking me to allow" without a separate drill-down.
+		ctx := b.permissionContext(p.SessionID)
+		for k, v := range ctx {
+			payload[k] = v
+		}
+		if payload["question"] == "" || payload["question"] == nil {
+			if q, ok := payload["task_prompt"].(string); ok && q != "" {
+				payload["question"] = q
+			} else if q, ok := payload["session_title"].(string); ok {
+				payload["question"] = q
+			}
+		}
+		b.recordUIEvent(UIEvent{Type: "permission_request", Risk: p.Risk, SessionID: p.SessionID, Payload: payload})
 	case "session/update":
 		// Carry progress content/plan through (vibe-trial R2-F5: the status
 		// event used to drop the agent's message text entirely).
@@ -301,6 +337,102 @@ func (b *Bridge) RecordFrameOut(method string, params json.RawMessage) {
 		b.recordUIEvent(UIEvent{Type: "tool_call", Risk: p.Risk, SessionID: p.SessionID,
 			Payload: map[string]any{"tool": p.Name, "call_id": p.ToolCallID, "action": action}})
 	}
+}
+
+// permissionContext builds the task/session context carried on a
+// permission_request event. The approval desk uses these fields to show the
+// user's original question and the recent conversation instead of a bare
+// request id. All lookups are best-effort: a missing DB row never blocks the
+// approval prompt.
+func (b *Bridge) permissionContext(sessionID string) map[string]any {
+	out := map[string]any{}
+	if b.store == nil || sessionID == "" {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	if sess, err := b.store.GetSession(ctx, sessionID); err == nil && sess != nil {
+		out["session_title"] = sess.Title
+		out["session_cwd"] = sess.CWD
+		out["session_status"] = sess.Status
+	}
+	if tasks, err := b.store.ListTasks(ctx, ""); err == nil {
+		var best *acpclient.Task
+		for _, task := range tasks {
+			if task == nil || task.SessionID != sessionID {
+				continue
+			}
+			if best == nil || task.CreatedAt >= best.CreatedAt {
+				best = task
+			}
+		}
+		if best != nil {
+			out["task_id"] = best.ID
+			out["task_prompt"] = best.Prompt
+			out["question"] = best.Prompt
+		}
+	}
+	if events, err := b.store.ListUIEvents(ctx, 12, sessionID); err == nil {
+		recent := make([]map[string]any, 0, 6)
+		for i := len(events) - 1; i >= 0 && len(recent) < 6; i-- {
+			ev := events[i]
+			if ev == nil {
+				continue
+			}
+			var p map[string]any
+			_ = json.Unmarshal(ev.Payload, &p)
+			text := ""
+			switch ev.Type {
+			case "status":
+				if s, ok := p["content"].(string); ok {
+					text = s
+				}
+			case "permission_request":
+				tool, _ := p["tool"].(string)
+				cmd, _ := p["command"].(string)
+				if tool != "" {
+					text = "permission_request: " + tool
+					if cmd != "" {
+						text += " " + cmd
+					}
+				}
+			case "tool_call":
+				tool, _ := p["tool"].(string)
+				action, _ := p["action"].(string)
+				if tool != "" {
+					text = "tool_call: " + tool + " " + action
+				}
+			case "task":
+				action, _ := p["action"].(string)
+				title, _ := p["title"].(string)
+				if title == "" {
+					title, _ = p["prompt"].(string)
+				}
+				if title != "" {
+					text = "task: " + action + " " + title
+				}
+			}
+			if text == "" {
+				continue
+			}
+			recent = append(recent, map[string]any{
+				"type": ev.Type,
+				"ts":   ev.Ts * 1000,
+				"text": truncateContext(text, 240),
+			})
+		}
+		out["recent_messages"] = recent
+	}
+	return out
+}
+
+func truncateContext(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // recordPermissionResolved records the human decision as a permission_resolved
@@ -459,19 +591,55 @@ func (b *Bridge) ResolvePermission(agentKind, requestUID string, dec acpclient.P
 	}
 	res, err := a.ResolvePermission(requestUID, dec)
 	if err != nil {
-		return res, err
+		// A repeated click (second tab / delayed double click) hits an
+		// already-resolved row. Keep the adapter contract strict, but make
+		// the console path idempotent: return the persisted verdict with
+		// AlreadyResolved so the API can answer 409 instead of 500.
+		if strings.Contains(err.Error(), "already resolved") && b.store != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			pr, derr := b.store.GetPermissionRequestByUID(ctx, requestUID)
+			cancel()
+			if derr == nil && pr != nil {
+				outcome := acpclient.OutcomeRejected
+				if pr.Outcome == acpclient.OutcomeApproved {
+					outcome = acpclient.OutcomeApproved
+				}
+				res = acpclient.PermissionResolution{
+					RequestID:       pr.RequestUID,
+					Outcome:         outcome,
+					Decision:        pr.OptionID,
+					Applied:         false,
+					AlreadyResolved: true,
+					Note:            "request already resolved",
+				}
+				err = nil
+			}
+		}
+		if err != nil {
+			return res, err
+		}
 	}
 	b.broadcast(map[string]any{
-		"type":      "permission.resolved",
-		"ts":        time.Now().Unix(),
-		"agentKind": agentKind,
-		"requestId": res.RequestID,
-		"outcome":   res.Outcome,
-		"applied":   res.Applied,
-		"decision":  res.Decision,
+		"type":            "permission.resolved",
+		"ts":              time.Now().Unix(),
+		"agentKind":       agentKind,
+		"requestId":       res.RequestID,
+		"outcome":         res.Outcome,
+		"applied":         res.Applied,
+		"decision":        res.Decision,
+		"alreadyResolved": res.AlreadyResolved,
 	})
 	if res.Applied {
 		b.recordPermissionResolved(agentKind, res)
+		// Scoped allow/deny verdicts create or update policy rules and approval
+		// memory inside the adapter. Broadcast so other console tabs refresh
+		// their rule/memory views without a manual reload.
+		if res.Decision == acpclient.DecisionAllowSession || res.Decision == acpclient.DecisionAllowAlways {
+			b.broadcast(map[string]any{"type": "rules.changed", "ts": time.Now().Unix(), "request_id": res.RequestID})
+		}
+		if res.Decision == acpclient.DecisionAllowAlways || res.Decision == acpclient.DecisionRejectAlways {
+			b.broadcast(map[string]any{"type": "approval-memory.changed", "ts": time.Now().Unix(), "request_id": res.RequestID})
+		}
 	}
 	return res, nil
 }
@@ -603,13 +771,35 @@ func (b *Bridge) Unsubscribe(ch chan []byte) {
 }
 
 // broadcast fans an event out to all subscribers, dropping events for slow
-// consumers rather than blocking adapters.
+// consumers rather than blocking adapters. Map events receive a monotonic
+// seq and a stable event_id and are buffered for reconnect replay.
 func (b *Bridge) broadcast(evt any) {
-	raw, err := json.Marshal(evt)
-	if err != nil {
-		return
+	var raw []byte
+	if m, ok := evt.(map[string]any); ok {
+		b.replayMu.Lock()
+		b.seq++
+		if id, exists := m["event_id"].(string); !exists || id == "" {
+			m["event_id"] = newEventID()
+		}
+		m["seq"] = b.seq
+		marshaled, err := json.Marshal(m)
+		if err != nil {
+			b.replayMu.Unlock()
+			return
+		}
+		raw = append(marshaled, '\n')
+		b.replay = append(b.replay, replayFrame{seq: b.seq, raw: append([]byte(nil), raw...)})
+		if len(b.replay) > wsReplayCap {
+			b.replay = b.replay[len(b.replay)-wsReplayCap:]
+		}
+		b.replayMu.Unlock()
+	} else {
+		marshaled, err := json.Marshal(evt)
+		if err != nil {
+			return
+		}
+		raw = append(marshaled, '\n')
 	}
-	raw = append(raw, '\n')
 	b.subMu.Lock()
 	defer b.subMu.Unlock()
 	for ch := range b.subs {
@@ -619,4 +809,26 @@ func (b *Bridge) broadcast(evt any) {
 			// Slow subscriber: drop the event instead of stalling the adapter.
 		}
 	}
+}
+
+// CurrentSeq reports the last seq assigned to a broadcast event.
+func (b *Bridge) CurrentSeq() uint64 {
+	b.replayMu.Lock()
+	defer b.replayMu.Unlock()
+	return b.seq
+}
+
+// ReplaySince returns raw JSON frames with seq greater than lastSeq, oldest
+// first. Returned slices are copies and can be written straight to a WS.
+func (b *Bridge) ReplaySince(lastSeq uint64) [][]byte {
+	b.replayMu.Lock()
+	defer b.replayMu.Unlock()
+	out := make([][]byte, 0, len(b.replay))
+	for _, f := range b.replay {
+		if f.seq <= lastSeq {
+			continue
+		}
+		out = append(out, append([]byte(nil), f.raw...))
+	}
+	return out
 }

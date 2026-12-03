@@ -16,6 +16,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"flag"
@@ -53,7 +54,7 @@ func opts() options {
 	fs := flag.NewFlagSet("hub-hook", flag.ContinueOnError)
 	fs.StringVar(&o.url, "url", envOr("AGENTHUB_URL", "http://127.0.0.1:8799"), "Hub address")
 	fs.StringVar(&o.token, "token", envOr("AGENTHUB_TOKEN", ""), "Hub access token")
-	fs.IntVar(&o.timeoutMS, "timeout-ms", atoiOr(envOr("AGENTHUB_TIMEOUT_MS", "120000"), 120000), "verdict wait deadline")
+	fs.IntVar(&o.timeoutMS, "timeout-ms", atoiOr(envOr("AGENTHUB_TIMEOUT_MS", "600000"), 600000), "verdict wait deadline")
 	fs.BoolVar(&o.codex, "codex", false, "install/uninstall the Codex PermissionRequest hook")
 	_ = fs.Parse(args)
 	subcommand = sub
@@ -232,12 +233,32 @@ func readStdin() []byte {
 	return raw
 }
 
+// digest returns a stable identity for one tool invocation. Claude Code may
+// invoke PreToolUse twice for the same tool call (permission probe + actual
+// execution) with slightly different envelope fields; hashing the full stdin
+// JSON produced two distinct ids and therefore duplicate approvals. Hash only
+// the stable tool payload so both invocations collapse to one Hub request.
 func digest(raw []byte) string {
-	s := string(raw)
-	if len(s) > 4000 {
-		s = s[:4000]
+	var input map[string]any
+	if json.Unmarshal(raw, &input) != nil {
+		sum := sha256.Sum256(raw)
+		return fmt.Sprintf("%x", sum[:])
 	}
-	return s
+	tool, _ := input["tool_name"].(string)
+	if tool == "" {
+		tool, _ = input["tool"].(string)
+	}
+	stable := map[string]any{
+		"tool_name":  tool,
+		"tool_input": input["tool_input"],
+	}
+	body, err := json.Marshal(stable)
+	if err != nil {
+		sum := sha256.Sum256(raw)
+		return fmt.Sprintf("%x", sum[:])
+	}
+	sum := sha256.Sum256(body)
+	return fmt.Sprintf("%x", sum[:])
 }
 
 // jsonPath reads "a.b.c" paths from the hook input without panicking on

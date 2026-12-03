@@ -492,6 +492,65 @@ func TestAdapterToolCallReplay(t *testing.T) {
 	}
 }
 
+// TestAdapterCrossEntryPendingReuse verifies an ACP tool_call and one or more
+// PreToolUse hook intakes for the same Write share a single approval request.
+func TestAdapterCrossEntryPendingReuse(t *testing.T) {
+	a, _, store := newTestAdapter(t)
+	ctx := context.Background()
+	mustHandle(t, a, "session/new", frame(t, map[string]any{"sessionId": "s", "cwd": `D:\x`}))
+	first := mustHandle(t, a, "tool_call", frame(t, map[string]any{
+		"sessionId": "s", "toolCallId": "acp_1", "name": "Write", "kind": "edit",
+		"rawInput": map[string]string{"content": "hello", "file_path": `D:\x\file.txt`},
+	}))
+	uid, _ := first["requestId"].(string)
+	if first["outcome"] != "pending_approval" || uid == "" {
+		t.Fatalf("ACP tool call: %v", first)
+	}
+
+	decCh := make(chan Decision, 2)
+	idCh := make(chan string, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			dec, requestID, err := a.IntakeToolCall(ctx, HookIntake{
+				SessionID: "s", ToolName: "Write", FilePath: "D:/x/file.txt",
+				ArgsDigest: "D:/x/file.txt", Cwd: "D:/x", AgentKind: AgentKindClaudeCode,
+			}, 2*time.Second)
+			if err != nil {
+				t.Errorf("hook intake: %v", err)
+			}
+			decCh <- dec
+			idCh <- requestID
+		}()
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.mu.Lock()
+		n := len(a.waiters[uid])
+		a.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	pending, _ := store.ListPermissionRequests(ctx, OutcomePending)
+	if len(pending) != 1 {
+		t.Fatalf("pending requests = %d, want 1", len(pending))
+	}
+	if _, err := a.ResolvePermission(uid, PermissionDecision{Decision: DecisionAllowOnce}); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		dec := <-decCh
+		if got := <-idCh; got != uid {
+			t.Fatalf("hook request id = %q, want %q", got, uid)
+		}
+		if dec.Outcome != OutcomeAllowedOnce {
+			t.Fatalf("hook decision: %+v", dec)
+		}
+	}
+}
+
 // TestAdapterValidationErrors covers the request validation surface.
 func TestAdapterValidationErrors(t *testing.T) {
 	a, _, _ := newTestAdapter(t)
@@ -602,7 +661,7 @@ func TestIntakeToolCallPolicyAutoAllow(t *testing.T) {
 	// Second call: policy answers instantly.
 	dec2, _, err := a.IntakeToolCall(ctx, HookIntake{
 		SessionID: "hs2", ToolName: "Bash", Command: "cargo build",
-		Cwd: `D:\x`, AgentKind: AgentKindClaudeCode,
+		Cwd: `D:\policy`, AgentKind: AgentKindClaudeCode, ToolUseID: "policy-call",
 	}, 5*time.Second)
 	if err != nil {
 		t.Fatalf("second intake: %v", err)

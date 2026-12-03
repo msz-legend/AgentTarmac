@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
 	"github.com/agenttarmac/agenttarmac/internal/rules"
@@ -38,6 +39,13 @@ func TestConsoleDataEndpoints(t *testing.T) {
 	if resp := postFrameJSON(t, ts.URL, testToken, "session/new",
 		map[string]any{"sessionId": "c1", "cwd": "D:\\x", "configOptions": map[string]string{}}); resp.StatusCode != 200 {
 		t.Fatalf("session/new = %d", resp.StatusCode)
+	}
+	if err := store.InsertTask(ctx, &acpclient.Task{
+		ID: "task_ctx1", AgentKind: acpclient.AgentKindClaudeCode, CWD: "D:\\x",
+		Prompt: "请安装依赖并跑测试", State: acpclient.TaskRunning, SessionID: "c1",
+		CreatedAt: time.Now().Unix(),
+	}); err != nil {
+		t.Fatalf("seed task: %v", err)
 	}
 	resp := postFrameJSON(t, ts.URL, testToken, "tool_call",
 		map[string]any{"sessionId": "c1", "toolCallId": "tc1", "name": "Bash", "kind": "execute",
@@ -79,6 +87,13 @@ func TestConsoleDataEndpoints(t *testing.T) {
 		e := raw.(map[string]any)
 		if e["type"] == "permission_request" && e["payload"].(map[string]any)["tool"] == "Bash" {
 			sawPermReq = true
+			p := e["payload"].(map[string]any)
+			if p["question"] != "请安装依赖并跑测试" || p["task_id"] != "task_ctx1" {
+				t.Errorf("permission_request context: %v", p)
+			}
+			if opts, ok := p["options"].([]any); !ok || len(opts) == 0 {
+				t.Errorf("permission_request options missing: %v", p)
+			}
 		}
 	}
 	if !sawPermReq {
@@ -152,6 +167,48 @@ func TestConsoleDataEndpoints(t *testing.T) {
 	}
 }
 
+// TestConsoleEventPagination verifies cursor paging and type filtering on the
+// persisted event stream (P1-8).
+func TestConsoleEventPagination(t *testing.T) {
+	ts, _, store := newTestDaemon(t)
+	ctx := context.Background()
+	for i := 1; i <= 3; i++ {
+		typ := "status"
+		if i == 2 {
+			typ = "tool_call"
+		}
+		if err := store.InsertUIEvent(ctx, &acpclient.UIEventRecord{
+			Ts:        time.Now().Unix() + int64(i),
+			Type:      typ,
+			AgentKind: acpclient.AgentKindClaudeCode,
+			SessionID: "page-session",
+			Payload:   json.RawMessage(`{"payload":{"text":"paging"}}`),
+		}); err != nil {
+			t.Fatalf("seed event %d: %v", i, err)
+		}
+	}
+	_, first := getJSON(t, ts.URL+"/api/events?limit=1&type=status&session=page-session", testToken)
+	evs := first["events"].([]any)
+	if len(evs) != 1 {
+		t.Fatalf("filtered events = %v", first)
+	}
+	if evs[0].(map[string]any)["type"] != "status" {
+		t.Fatalf("type filter failed: %v", evs[0])
+	}
+	_, all := getJSON(t, ts.URL+"/api/events?limit=2&session=page-session", testToken)
+	if got := len(all["events"].([]any)); got != 2 {
+		t.Fatalf("first page size = %d", got)
+	}
+	cursor, ok := all["next_cursor"].(string)
+	if !ok || cursor == "" {
+		t.Fatalf("next_cursor missing: %v", all)
+	}
+	_, second := getJSON(t, ts.URL+"/api/events?limit=2&session=page-session&before="+cursor, testToken)
+	if got := len(second["events"].([]any)); got != 1 {
+		t.Fatalf("second page size = %d", got)
+	}
+}
+
 // TestConsoleDecisionDoubleConfirm verifies the console's allowAlways path
 // against the daemon's two-step confirmation (decision B).
 func TestConsoleDecisionDoubleConfirm(t *testing.T) {
@@ -184,6 +241,13 @@ func TestConsoleDecisionDoubleConfirm(t *testing.T) {
 		map[string]any{"decision": "allow_always", "confirm": true})
 	if r2.StatusCode != 200 || out2["applied"] != true {
 		t.Fatalf("second allow_always: %d %v", r2.StatusCode, out2)
+	}
+	// A repeated click (second tab / delayed double-click) must be idempotent:
+	// return the persisted verdict instead of a 500 "already resolved".
+	r3, out3 := postJSON(t, ts.URL+"/api/permission-requests/"+uid+"/decision", testToken,
+		map[string]any{"decision": "allow_always", "confirm": true})
+	if r3.StatusCode != 409 || out3["applied"] != false || out3["alreadyResolved"] != true {
+		t.Fatalf("repeated decision: %d %v", r3.StatusCode, out3)
 	}
 }
 

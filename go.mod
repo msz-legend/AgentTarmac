@@ -6,11 +6,14 @@ require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/UserExistsError/conpty v0.1.4
 	github.com/gorilla/websocket v1.5.3
+	github.com/zalando/go-keyring v0.2.8
 	modernc.org/sqlite v1.61.1
 )
 
 require (
+	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
+	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.2.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

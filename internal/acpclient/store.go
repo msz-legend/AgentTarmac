@@ -195,6 +195,40 @@ func (s *Store) ListRules(ctx context.Context) ([]rules.Rule, error) {
 	return out, rows.Err()
 }
 
+// GetRule returns one persisted policy rule by id.
+func (s *Store) GetRule(ctx context.Context, id string) (*rules.Rule, error) {
+	var r rules.Rule
+	var createdAt int64
+	err := s.db.QueryRowContext(ctx, `SELECT id, COALESCE(agent_kind,''), tool, COALESCE(arg_pattern,''),
+		scope, effect, COALESCE(session_id,''), COALESCE(created_from,''), created_at
+		FROM rules WHERE id = ?`, id).Scan(&r.ID, &r.AgentKind, &r.Tool, &r.ArgPattern,
+		&r.Scope, &r.Effect, &r.SessionID, &r.CreatedFrom, &createdAt)
+	if err != nil {
+		return nil, wrapErr("get rule", err)
+	}
+	r.CreatedAt = time.Unix(createdAt, 0)
+	return &r, nil
+}
+
+// UpdateRule overwrites the mutable fields of a rule. CreatedFrom and
+// CreatedAt stay immutable (audit provenance).
+func (s *Store) UpdateRule(ctx context.Context, r *rules.Rule) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE rules SET
+		agent_kind = ?, tool = ?, arg_pattern = ?, scope = ?, effect = ?, session_id = ?
+		WHERE id = ?`, r.AgentKind, r.Tool, r.ArgPattern, r.Scope, r.Effect, r.SessionID, r.ID)
+	if err != nil {
+		return wrapErr("update rule", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return wrapErr("update rule", err)
+	}
+	if n == 0 {
+		return wrapErr("update rule", ErrNotFound)
+	}
+	return nil
+}
+
 // ---------------------------------------------------------------- tool calls
 
 // InsertToolCall records a new tool call; the generated row id is stored in tc.ID.
@@ -520,6 +554,39 @@ func (s *Store) ListApprovalMemory(ctx context.Context) ([]*ApprovalMemory, erro
 	return out, rows.Err()
 }
 
+// GetApprovalMemoryByID fetches one persisted verdict row by its DB id.
+func (s *Store) GetApprovalMemoryByID(ctx context.Context, id int64) (*ApprovalMemory, error) {
+	var m ApprovalMemory
+	err := s.db.QueryRowContext(ctx, `SELECT id, agent_kind, tool, command_pattern, decision, scope, confirm_count,
+		created_at, updated_at FROM approval_memory WHERE id = ?`, id).
+		Scan(&m.ID, &m.AgentKind, &m.Tool, &m.CommandPattern, &m.Decision, &m.Scope, &m.ConfirmCount,
+			&m.CreatedAt, &m.UpdatedAt)
+	if err != nil {
+		return nil, wrapErr("get approval memory", err)
+	}
+	return &m, nil
+}
+
+// UpdateApprovalMemory overwrites one verdict row in place (including its
+// unique key columns). CreatedAt is immutable; UpdatedAt is bumped.
+func (s *Store) UpdateApprovalMemory(ctx context.Context, m *ApprovalMemory) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE approval_memory SET
+		agent_kind = ?, tool = ?, command_pattern = ?, decision = ?, scope = ?, confirm_count = ?, updated_at = ?
+		WHERE id = ?`, m.AgentKind, m.Tool, m.CommandPattern, m.Decision, m.Scope, m.ConfirmCount,
+		time.Now().Unix(), m.ID)
+	if err != nil {
+		return wrapErr("update approval memory", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return wrapErr("update approval memory", err)
+	}
+	if n == 0 {
+		return wrapErr("update approval memory", ErrNotFound)
+	}
+	return nil
+}
+
 // DeleteApprovalMemory revokes a persisted verdict (Hub UI 撤销 action).
 func (s *Store) DeleteApprovalMemory(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM approval_memory WHERE id = ?`, id)
@@ -765,14 +832,28 @@ func (s *Store) InsertUIEvent(ctx context.Context, e *UIEventRecord) error {
 // (vibe-trial B5: /api/events now reads the database, so history survives
 // daemon restarts). Empty sessionID lists across sessions.
 func (s *Store) ListUIEvents(ctx context.Context, limit int, sessionID string) ([]*UIEventRecord, error) {
+	return s.ListUIEventsPage(ctx, limit, sessionID, "", 0)
+}
+
+// ListUIEventsPage is the cursor-based form used by the console event stream.
+// Rows are returned newest first; beforeID excludes that id and newer rows.
+func (s *Store) ListUIEventsPage(ctx context.Context, limit int, sessionID, eventType string, beforeID int64) ([]*UIEventRecord, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	q := `SELECT id, ts, type, agent_kind, session_id, payload FROM ui_events`
+	q := `SELECT id, ts, type, agent_kind, session_id, payload FROM ui_events WHERE 1=1`
 	args := []any{}
 	if sessionID != "" {
-		q += ` WHERE session_id = ?`
+		q += ` AND session_id = ?`
 		args = append(args, sessionID)
+	}
+	if eventType != "" {
+		q += ` AND type = ?`
+		args = append(args, eventType)
+	}
+	if beforeID > 0 {
+		q += ` AND id < ?`
+		args = append(args, beforeID)
 	}
 	q += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)

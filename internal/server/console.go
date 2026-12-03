@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,12 +26,18 @@ import (
 )
 
 // The web console (UI 稿 v0.4 §11) is a single embedded page. The daemon
-// injects window.__TARMAC_BOOT__ (token/version/WS addr) at serve time so the
-// operator never pastes credentials; APIs and WS stay Bearer-protected.
+// injects window.__TARMAC_BOOT__ (version/WS addr) at serve time. The console
+// no longer receives the long-lived API token: it logs in once with the
+// one-time bootstrap code printed by the daemon and keeps a short-lived
+// session token in sessionStorage. APIs and WS stay Bearer-protected.
 
 var (
 	webIndexOnce sync.Once
 	webIndexHTML []byte
+	// processStart identifies which daemon build/process served the console —
+	// an old binary on disk is otherwise indistinguishable from the current
+	// source version (PM-REVIEW 2026-11-17 P0-1).
+	processStart = time.Now()
 )
 
 // handleIndex serves the console with the BOOT injection.
@@ -44,19 +51,21 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		webIndexHTML = raw
 	})
 	boot, err := json.Marshal(map[string]any{
-		"token":   s.token,
-		"version": Version,
-		"addr":    "ws://" + r.Host + "/ws",
+		"token":        "",
+		"authRequired": true,
+		"sessionTTL":   int(ConsoleSessionTTL.Seconds()),
+		"version":      Version,
+		"addr":         "ws://" + r.Host + "/ws",
+		"startedAt":    processStart.Unix(),
 	})
 	if err != nil {
 		boot = []byte(`{"token":"","version":"","addr":""}`)
 	}
 	html := strings.Replace(string(webIndexHTML), "/*__BOOT__*/null", string(boot), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// no-store (2026-11-14): the console HTML embeds the boot token and is
-	// rebuilt with every daemon release — browser heuristic caching served a
-	// stale page after an upgrade and broke the whole app until a hard
-	// refresh. The token also must not linger in shared caches.
+	// no-store: the console HTML is rebuilt with every daemon release —
+	// browser heuristic caching served a stale page after an upgrade and broke
+	// the whole app until a hard refresh. It must never be cached.
 	w.Header().Set("Cache-Control", "no-store")
 	// CSP (R7-4): single embedded page needs unsafe-inline for script/style,
 	// but connections are locked to same-origin (API + WS on the served host).
@@ -86,8 +95,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// query params: ?limit=N (default 200), ?session=<id> filter.
 	limit := queryInt(r, "limit", 200)
 	sessionID := r.URL.Query().Get("session")
+	eventType := r.URL.Query().Get("type")
+	beforeID := parseEventCursor(r.URL.Query().Get("before"))
+	if beforeID == 0 {
+		beforeID = parseEventCursor(r.URL.Query().Get("cursor"))
+	}
 	if s.store != nil {
-		if recs, err := s.store.ListUIEvents(r.Context(), limit, sessionID); err == nil && len(recs) > 0 {
+		recs, err := s.store.ListUIEventsPage(r.Context(), limit, sessionID, eventType, beforeID)
+		if err == nil && len(recs) > 0 {
 			out := make([]UIEvent, 0, len(recs))
 			for i := len(recs) - 1; i >= 0; i-- { // oldest first, like the ring
 				e := recs[i]
@@ -108,11 +123,55 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				}
 				out = append(out, ui)
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"events": out})
+			resp := map[string]any{"events": out}
+			if len(recs) >= limit {
+				resp["next_cursor"] = fmt.Sprintf("evt_%d", recs[len(recs)-1].ID)
+			}
+			writeJSON(w, http.StatusOK, resp)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": s.bridge.UIEvents()})
+	events := filterUIEvents(s.bridge.UIEvents(), sessionID, eventType, beforeID)
+	resp := map[string]any{"events": events}
+	if len(events) > 0 && len(events) >= limit {
+		if n := parseEventCursor(events[len(events)-1].EventID); n > 0 {
+			resp["next_cursor"] = fmt.Sprintf("evt_%d", n)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func parseEventCursor(v string) int64 {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	v = strings.TrimPrefix(v, "evt_")
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func filterUIEvents(in []UIEvent, sessionID, eventType string, beforeID int64) []UIEvent {
+	if sessionID == "" && eventType == "" && beforeID == 0 {
+		return in
+	}
+	out := make([]UIEvent, 0, len(in))
+	for _, e := range in {
+		if sessionID != "" && e.SessionID != sessionID {
+			continue
+		}
+		if eventType != "" && e.Type != eventType {
+			continue
+		}
+		if beforeID > 0 && parseEventCursor(e.EventID) >= beforeID {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // handleAgents lists the registered agent kinds (roster tile).
@@ -137,43 +196,32 @@ func (s *Server) handleRules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	type ruleView struct {
-		ID          string `json:"id"`
-		Tool        string `json:"tool"`
-		ArgPattern  string `json:"arg_pattern,omitempty"`
-		Scope       string `json:"scope"`
-		Effect      string `json:"effect"`
-		AgentKind   string `json:"agent_kind,omitempty"`
-		SessionID   string `json:"session_id,omitempty"`
-		CreatedFrom string `json:"created_from,omitempty"`
-	}
-	rules := make([]ruleView, 0, len(list))
-	for _, r := range list {
-		rules = append(rules, ruleView{
-			ID:          r.ID,
-			Tool:        r.Tool,
-			ArgPattern:  r.ArgPattern,
-			Scope:       r.Effect + " · " + r.Scope,
-			Effect:      r.Effect,
-			AgentKind:   r.AgentKind,
-			SessionID:   r.SessionID,
-			CreatedFrom: r.CreatedFrom,
-		})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
+	writeJSON(w, http.StatusOK, map[string]any{"rules": ruleViews(list, r.URL.Query())})
 }
 
 // handleDeleteRule revokes one policy rule (规则 view 删除).
 func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	old, _ := s.store.GetRule(r.Context(), id) // may be nil for an unknown id
 	ok, err := s.store.RemoveRule(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if !ok {
+		// A retried DELETE after a daemon restart reaches a fresh idempotency
+		// cache, so the row is already gone. Treat a keyed replay as success;
+		// an unkeyed unknown id stays a 404 (client typo is still surfaced).
+		if r.Header.Get(idempotencyHeader) != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alreadyDeleted": true})
+			return
+		}
 		writeError(w, http.StatusNotFound, "unknown rule "+id)
 		return
+	}
+	s.broadcastChange("rules.changed", id)
+	if old != nil && old.Scope == "always" {
+		s.broadcastChange("approval-memory.changed", id)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -620,8 +668,8 @@ func (s *Server) handleSessionContinue(w http.ResponseWriter, r *http.Request) {
 				}
 				writeJSON(w, http.StatusOK, map[string]any{
 					"ok": true, "mode": "session-resume", "task_id": t.ID,
-					"session_id":        id,
-					"agent_session_id":  sess.AgentSessionID,
+					"session_id":       id,
+					"agent_session_id": sess.AgentSessionID,
 				})
 				return
 			}
@@ -700,6 +748,18 @@ func (s *Server) handleHookIntake(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
+	// A Claude Code hook reports its own session UUID, while the task page
+	// tracks the same tool call under task-<id>. Without normalization the
+	// same Write produces two approval cards and the decision delivered to
+	// the hook waiter never reaches the task session's gate. Map the hook
+	// intake to the most recent running task in the same cwd/agent-kind so
+	// one verdict drives one approval record.
+	oldSessionID := in.SessionID
+	in.SessionID = s.canonicalHookSessionID(r.Context(), &in)
+	if in.SessionID != oldSessionID {
+		s.log.Printf("hook intake session normalized: %s -> %s", oldSessionID, in.SessionID)
+	}
+
 	a, err := s.bridge.AdapterFor(in.AgentKindOr(acpclient.AgentKindClaudeCode))
 	if err != nil {
 		// Unknown agent kind: fail closed so the agent never runs ungated.
@@ -725,6 +785,44 @@ func (s *Server) handleHookIntake(w http.ResponseWriter, r *http.Request) {
 		"rule_scope": dec.RuleScope,
 		"note":       dec.Note,
 	})
+}
+
+// canonicalHookSessionID resolves a hook-reported session UUID to the task
+// session the UI displays. Claude Code's PreToolUse hook sends its own UUID,
+// while AgentHub dispatches the task as session "task-<id>". Normalizing by
+// cwd + agent kind keeps the hook waiter, the approval card and the task
+// status on one session so a single decision resumes the agent. It falls
+// back to the reported ID when no running task matches.
+func (s *Server) canonicalHookSessionID(ctx context.Context, in *acpclient.HookIntake) string {
+	reported := strings.TrimSpace(in.SessionID)
+	if s.tasks == nil || strings.TrimSpace(in.Cwd) == "" {
+		return reported
+	}
+	tasks, err := s.tasks.ListTasks(ctx, "running")
+	if err != nil {
+		return reported
+	}
+	wantCwd := filepath.Clean(in.Cwd)
+	wantKind := in.AgentKindOr(acpclient.AgentKindClaudeCode)
+	var best *acpclient.Task
+	for _, task := range tasks {
+		if task == nil || task.SessionID == "" {
+			continue
+		}
+		if !strings.EqualFold(task.AgentKind, wantKind) {
+			continue
+		}
+		if !strings.EqualFold(filepath.Clean(task.CWD), wantCwd) {
+			continue
+		}
+		if best == nil || task.CreatedAt > best.CreatedAt {
+			best = task
+		}
+	}
+	if best != nil {
+		return best.SessionID
+	}
+	return reported
 }
 
 // ensure embed is used through webFS in server.go (compile-time guard).

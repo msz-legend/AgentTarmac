@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zalando/go-keyring"
+
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
 	"github.com/agenttarmac/agenttarmac/internal/push"
 	"github.com/agenttarmac/agenttarmac/internal/relay"
@@ -32,7 +34,9 @@ func main() {
 	var (
 		addr          = flag.String("addr", "127.0.0.1:8799", "listen address (loopback by default)")
 		data          = flag.String("data", "data", "data directory for the SQLite database and token file")
-		token         = flag.String("token", "", "API bearer token (default: $AGENTHUB_TOKEN or generated into <data>/token)")
+		token         = flag.String("token", "", "API bearer token (default: $AGENTHUB_TOKEN or OS keyring)")
+		bootstrapCode = flag.String("bootstrap-code", "", "one-time Web console bootstrap code (default: generated and printed at startup)")
+		legacyToken   = flag.Bool("legacy-token-file", false, "also write the daemon token to <data>/token for legacy CLI clients")
 		retentionDays = flag.String("retention-days", "90", "session retention in days; 0 = keep forever (PRD D9 default; suggest 90 for a rolling window)")
 		hookPath      = flag.String("hook-path", "", "hub-hook binary for managed CC approvals (default: hub-hook(.exe) next to this binary)")
 		wecomWebhook  = flag.String("wecom-webhook", "", "WeCom group-bot full webhook URL (default: $AGENTHUB_WECOM_WEBHOOK; PRD M2)")
@@ -66,11 +70,15 @@ func main() {
 
 	bridge := server.NewBridge(logger)
 	bridge.SetStore(store)
-	apiToken, err := resolveToken(*token, *data)
+	apiToken, err := resolveToken(*token, *data, *legacyToken)
 	if err != nil {
 		logger.Fatalf("resolve api token: %v", err)
 	}
 	srv := server.NewServer(*addr, bridge, store, apiToken, logger)
+	if *bootstrapCode != "" {
+		srv.SetBootstrapCode(*bootstrapCode)
+	}
+	logger.Printf("Web console bootstrap code (one-time): %s", srv.BootstrapCode())
 	srv.SetRetention(parseDays(*retentionDays))
 
 	// Web Push (PRD F9/M1.5): VAPID keys persist in the data dir so browser
@@ -94,6 +102,7 @@ func main() {
 	// Code runs carry a settings file routing PreToolUse through hub-hook so
 	// approvals land in the same inbox.
 	queue := tasks.New(store, bridge, runnerSink{bridge: bridge}, resolveHookCommand(*hookPath), *taskConc)
+	queue.SetHookToken(apiToken)
 	// Pause persistence (vibe-trial B11) + per-run watchdog (vibe-trial A1).
 	queue.SetStatePath(filepath.Join(*data, "queue_state.json"))
 	if *taskTimeoutMin > 0 {
@@ -315,40 +324,75 @@ func maskTail(s string) string {
 	return s
 }
 
-// resolveToken uses the CLI flag, then $AGENTHUB_TOKEN, then generates a token
-// and persists it to <data>/token for Hub clients to pick up.
-func resolveToken(flagToken, dataDir string) (string, error) {
+// resolveToken prefers explicit configuration, then the OS keyring. A legacy
+// <data>/token file is migrated into the keyring and removed by default. The
+// plaintext file is written only when -legacy-token-file is explicitly set.
+// AGENTHUB_KEYRING_SERVICE overrides the keyring service name (tests, profiles).
+func resolveToken(flagToken, dataDir string, legacyFile bool) (string, error) {
 	if flagToken != "" {
 		return flagToken, nil
 	}
 	if env := os.Getenv("AGENTHUB_TOKEN"); env != "" {
 		return env, nil
 	}
+	const keyringUser = "api-token"
+	keyringService := os.Getenv("AGENTHUB_KEYRING_SERVICE")
+	if keyringService == "" {
+		keyringService = "AgentHub"
+	}
+	if tok, err := keyring.Get(keyringService, keyringUser); err == nil && len(tok) >= 32 {
+		return tok, nil
+	}
 	tokenPath := filepath.Join(dataDir, "token")
-	if raw, err := os.ReadFile(tokenPath); err == nil && len(raw) >= 32 {
-		// Existing token: re-assert the Windows ACL each boot so a file that
-		// was created before this hardening (or chmod'd away) gets locked down.
+	if raw, err := os.ReadFile(tokenPath); err == nil {
+		tok := string(trimSpaceBytes(raw))
+		if len(tok) >= 32 {
+			if err := keyring.Set(keyringService, keyringUser, tok); err != nil {
+				log.Printf("keyring migration warning: %v; keeping legacy token file", err)
+				if legacyFile {
+					_ = restrictTokenFile(tokenPath)
+				}
+				return tok, nil
+			}
+			_ = os.Remove(tokenPath)
+			if legacyFile {
+				if err := os.WriteFile(tokenPath, []byte(tok), 0o600); err != nil {
+					log.Printf("legacy token file warning: %v", err)
+				} else if runtime.GOOS == "windows" {
+					if err := restrictTokenFile(tokenPath); err != nil {
+						log.Printf("token file ACL warning: %v", err)
+					}
+				}
+			}
+			return tok, nil
+		}
+	}
+	tok, err := randomDaemonToken()
+	if err != nil {
+		return "", err
+	}
+	if err := keyring.Set(keyringService, keyringUser, tok); err != nil {
+		return "", fmt.Errorf("store daemon token in OS keyring: %w", err)
+	}
+	if legacyFile {
+		if err := os.WriteFile(tokenPath, []byte(tok), 0o600); err != nil {
+			return "", err
+		}
 		if runtime.GOOS == "windows" {
 			if err := restrictTokenFile(tokenPath); err != nil {
 				log.Printf("token file ACL warning: %v", err)
 			}
 		}
-		return string(trimSpaceBytes(raw)), nil
 	}
+	return tok, nil
+}
+
+func randomDaemonToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}
-	tok := hex.EncodeToString(buf)
-	if err := os.WriteFile(tokenPath, []byte(tok), 0o600); err != nil {
-		return "", err
-	}
-	if runtime.GOOS == "windows" {
-		if err := restrictTokenFile(tokenPath); err != nil {
-			log.Printf("token file ACL warning: %v", err)
-		}
-	}
-	return tok, nil
+	return hex.EncodeToString(buf), nil
 }
 
 func trimSpaceBytes(b []byte) []byte {
@@ -362,12 +406,15 @@ func trimSpaceBytes(b []byte) []byte {
 	return b[start:end]
 }
 
-// tokenHint avoids printing the full secret: first run prints the file path.
+// tokenHint avoids printing the full secret.
 func tokenHint(flagToken, dataDir string) string {
 	if os.Getenv("AGENTHUB_TOKEN") != "" {
 		return "from $AGENTHUB_TOKEN"
 	}
-	return fmt.Sprintf("stored at %s (or pass -token)", filepath.Join(dataDir, "token"))
+	if flagToken != "" {
+		return "from -token"
+	}
+	return "stored in the OS keyring (AgentHub / api-token)"
 }
 
 // runnerSink adapts the bridge to the runner's FrameSink interface.

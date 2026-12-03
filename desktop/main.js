@@ -2,18 +2,23 @@
 // 职责：
 //   1. 确保 daemon 在 127.0.0.1:8799 运行（不在则用与 launcher/start.ps1 完全一致的参数拉起）；
 //   2. 若由本壳拉起 daemon，则一并拉起 opencode/hermes 常驻 connector（四端会话可用）；
-//   3. 打开原生窗口加载控制台（Token 由服务端 BOOT 注入，localStorage 作兜底）。
+//   3. 打开原生窗口加载控制台：本壳自拉的 daemon 会在 stdout 打印一次性引导码，
+//      壳用它经 /api/auth/session 换取 8h console 会话；读到 daemon token（legacy
+//      文件 / env）时改走 /api/auth/refresh。会话写入 sessionStorage["agenthub.token"]，
+//      与 Web 端一致；两者都不可用时回落到登录表单（引导码见 daemon 控制台）。
+//      控制台不再接收长期 token，浏览器侧不落盘任何长期凭据。
 "use strict";
 
 const { app, BrowserWindow, shell, dialog, ipcMain } = require("electron");
 const { spawn } = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
 
 const DAEMON_URL = (process.env.AGENTHUB_DAEMON_URL || "http://127.0.0.1:8799").replace(/\/+$/, "");
 const ADDR = DAEMON_URL.replace(/^https?:\/\//, "");
-const TOKEN_KEY = "agenthub_token";
+const SESSION_KEY = "agenthub.token"; // 与 internal/server/web/index.html 的 storeSession 一致
 const TITLE = "AgentTarmac";
 
 // 本机规范数据目录：与 launcher/start.ps1、CC/Codex hook 共用同一份 token。
@@ -98,10 +103,87 @@ function fetchHealth(timeoutMs) {
 let daemonProc = null;
 const connectorProcs = [];
 
+// postJSON is the smallest HTTP helper the shell needs: it exchanges the
+// one-time bootstrap code (or a daemon token) for a console session.
+function postJSON(url, body, headers) {
+  return new Promise((resolve, reject) => {
+    const data = Buffer.from(JSON.stringify(body || {}));
+    const req = http.request(
+      url,
+      {
+        method: "POST",
+        headers: Object.assign(
+          { "Content-Type": "application/json", "Content-Length": data.length },
+          headers || {}
+        ),
+        timeout: 5000,
+      },
+      (res) => {
+        let buf = "";
+        res.on("data", (c) => (buf += c));
+        res.on("end", () => {
+          if (res.statusCode !== 200) {
+            reject(new Error("HTTP " + res.statusCode + ": " + buf.slice(0, 200)));
+            return;
+          }
+          try {
+            resolve(JSON.parse(buf));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      }
+    );
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", reject);
+    req.write(data);
+    req.end();
+  });
+}
+
+// mintConsoleSession returns a short-lived console session token (or null).
+// Primary path: the bootstrap code captured from the daemon's stdout when this
+// shell started it. Fallback: a readable daemon token (legacy file or
+// AGENTHUB_TOKEN), exchanged through /api/auth/refresh — the same CLI-assisted
+// login channel the server exposes. No long-lived token ever reaches the page.
+async function mintConsoleSession(logger, opts) {
+  const options = opts || {};
+  if (options.bootstrapCode) {
+    try {
+      const res = await postJSON(DAEMON_URL + "/api/auth/session", { code: options.bootstrapCode });
+      if (res && res.token) {
+        logger("console session minted via bootstrap code");
+        return res.token;
+      }
+    } catch (e) {
+      logger("bootstrap login failed: " + e.message);
+    }
+  }
+  if (options.daemonToken) {
+    try {
+      const res = await postJSON(
+        DAEMON_URL + "/api/auth/refresh",
+        {},
+        { Authorization: "Bearer " + options.daemonToken }
+      );
+      if (res && res.token) {
+        logger("console session minted via daemon token");
+        return res.token;
+      }
+    } catch (e) {
+      logger("daemon-token login failed: " + e.message);
+    }
+  }
+  return null;
+}
+
 async function ensureDaemon(logger) {
   if (await fetchHealth(1500)) {
     logger("daemon already running at " + DAEMON_URL + "（复用，不重复拉起）");
-    return { started: false, token: readToken(resolveDataDir()) };
+    // An external daemon keeps its token in the OS keyring; a legacy token
+    // file may still be readable. Either way, no bootstrap code is available
+    // here — the console falls back to its login form.
+    return { started: false, token: readToken(resolveDataDir()), bootstrapCode: null };
   }
 
   const bin = findBinary("AGENTHUBD_PATH", ["agenthubd.exe", "agenthubd"]);
@@ -115,11 +197,18 @@ async function ensureDaemon(logger) {
 
   const dataDir = resolveDataDir();
   const hookBin = findBinary("HUB_HOOK_PATH", ["hub-hook.exe"]);
+  // The shell owns this daemon, so it chooses the daemon token: connectors and
+  // the console auto-login both need it. Passing -token also keeps the token
+  // out of the OS keyring for this transient instance.
+  const daemonToken = crypto.randomBytes(32).toString("hex");
+  let bootstrapCode = null;
   const args = [
     "-addr",
     ADDR,
     "-data",
     dataDir,
+    "-token",
+    daemonToken,
     "-retention-days",
     "90",
     "-task-concurrency",
@@ -129,13 +218,18 @@ async function ensureDaemon(logger) {
 
   logger("spawning daemon: " + bin + " (data: " + dataDir + ")");
   daemonProc = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  daemonProc.stdout.on("data", (d) => logger("[daemon] " + d.toString().trim()));
+  daemonProc.stdout.on("data", (d) => {
+    const text = d.toString();
+    const m = text.match(/Web console bootstrap code \(one-time\):\s*(\S+)/);
+    if (m) bootstrapCode = m[1];
+    logger("[daemon] " + text.trim());
+  });
   daemonProc.stderr.on("data", (d) => logger("[daemon] " + d.toString().trim()));
   daemonProc.on("exit", (code) => logger("daemon exited: " + code));
 
   for (let i = 0; i < 40; i++) {
     if (await fetchHealth(500)) {
-      return { started: true, token: readToken(dataDir) };
+      return { started: true, token: daemonToken, bootstrapCode };
     }
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -197,7 +291,7 @@ async function ensureConnectors(logger, token) {
   }
 }
 
-function createWindow(token) {
+function createWindow(sessionToken, logger) {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -214,16 +308,23 @@ function createWindow(token) {
     shell.openExternal(url); // 外链走系统浏览器
     return { action: "deny" };
   });
-  win.loadURL(DAEMON_URL + "/").then(() => {
-    // 服务端已把 token 注入 window.__TARMAC_BOOT__，这里只作兜底。
-    if (token) {
-      win.webContents
-        .executeJavaScript(
-          `localStorage.setItem(${JSON.stringify(TOKEN_KEY)}, ${JSON.stringify(token)}); "ok"`
-        )
-        .catch(() => {});
-      win.webContents.reload();
+  win.loadURL(DAEMON_URL + "/").then(async () => {
+    // The console authenticates from sessionStorage (short-lived session).
+    // Install the minted session, drop the old long-lived localStorage key,
+    // then reload so the inline script sees it on startup.
+    if (sessionToken) {
+      try {
+        await win.webContents.executeJavaScript(
+          `try { sessionStorage.setItem(${JSON.stringify(SESSION_KEY)}, ${JSON.stringify(sessionToken)}); localStorage.removeItem("agenthub_token"); } catch (e) {} "ok"`
+        );
+        win.webContents.reload();
+        return;
+      } catch (e) {
+        logger("install console session failed: " + e.message);
+      }
     }
+    // No credential: the console shows its login form; the one-time bootstrap
+    // code is printed by the daemon console (see launcher output).
   });
   return win;
 }
@@ -264,9 +365,10 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     const logger = (m) => console.log("[" + TITLE + "] " + m);
     try {
-      const { started, token } = await ensureDaemon(logger);
+      const { started, token, bootstrapCode } = await ensureDaemon(logger);
       if (started) await ensureConnectors(logger, token);
-      createWindow(token);
+      const sessionToken = await mintConsoleSession(logger, { bootstrapCode, daemonToken: token });
+      createWindow(sessionToken, logger);
     } catch (err) {
       dialog.showErrorBox(TITLE + " 启动失败", String((err && err.message) || err));
       app.quit();

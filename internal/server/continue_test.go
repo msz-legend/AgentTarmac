@@ -14,6 +14,7 @@ import (
 type fakeTaskQueue struct {
 	calls []struct{ kind, cwd, prompt string }
 	err   error
+	tasks []*acpclient.Task
 }
 
 func (q *fakeTaskQueue) Enqueue(_ context.Context, kind, cwd, prompt string) (*acpclient.Task, error) {
@@ -37,8 +38,11 @@ func (q *fakeTaskQueue) EnqueueInSession(ctx context.Context, kind, cwd, prompt,
 func (q *fakeTaskQueue) GetTask(context.Context, string) (*acpclient.Task, error) {
 	return nil, nil
 }
-func (q *fakeTaskQueue) ListTasks(context.Context, string) ([]*acpclient.Task, error) {
-	return nil, nil
+func (q *fakeTaskQueue) ListTasks(_ context.Context, state string) ([]*acpclient.Task, error) {
+	if state != "" && state != acpclient.TaskRunning {
+		return nil, nil
+	}
+	return q.tasks, nil
 }
 func (q *fakeTaskQueue) Retry(context.Context, string) (*acpclient.Task, error) {
 	return nil, nil
@@ -51,7 +55,7 @@ func (q *fakeTaskQueue) Resume()      {}
 func (q *fakeTaskQueue) Paused() bool { return false }
 
 // newContinueDaemon wires a daemon with a recording task queue attached.
-func newContinueDaemon(t *testing.T) (*httptest.Server, *acpclient.Store, *Bridge, *fakeTaskQueue) {
+func newContinueDaemon(t *testing.T) (*httptest.Server, *acpclient.Store, *Bridge, *fakeTaskQueue, *Server) {
 	t.Helper()
 	db, err := acpclient.InitDB(t.TempDir() + "/continue.db")
 	if err != nil {
@@ -65,7 +69,7 @@ func newContinueDaemon(t *testing.T) (*httptest.Server, *acpclient.Store, *Bridg
 	srv.SetTasks(q)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return ts, store, bridge, q
+	return ts, store, bridge, q, srv
 }
 
 // TestContinueTaskRedispatch is the regression test for the real-user bug found
@@ -74,7 +78,7 @@ func newContinueDaemon(t *testing.T) (*httptest.Server, *acpclient.Store, *Bridg
 // task in the same workspace instead of broadcasting session/prompt (which
 // reached unrelated connectors and failed with -32602).
 func TestContinueTaskRedispatch(t *testing.T) {
-	ts, store, bridge, q := newContinueDaemon(t)
+	ts, store, bridge, q, _ := newContinueDaemon(t)
 	_ = bridge
 
 	sess := &acpclient.Session{
@@ -124,7 +128,7 @@ func TestContinueTaskRedispatch(t *testing.T) {
 // TestContinueManagedACPContentBlocks guards the other managed path: ACP
 // session/prompt must carry content blocks, not a bare string.
 func TestContinueManagedACPContentBlocks(t *testing.T) {
-	ts, store, bridge, q := newContinueDaemon(t)
+	ts, store, bridge, q, _ := newContinueDaemon(t)
 	sess := &acpclient.Session{
 		ID: "acp:live-1", AgentKind: acpclient.AgentKindClaudeCode,
 		CWD: ".", Status: acpclient.StatusActive, Origin: acpclient.OriginManaged,
@@ -178,7 +182,7 @@ func TestContinueManagedACPContentBlocks(t *testing.T) {
 
 // TestContinueValidation still rejects empty text and unknown sessions.
 func TestContinueValidation(t *testing.T) {
-	ts, _, _, q := newContinueDaemon(t)
+	ts, _, _, q, _ := newContinueDaemon(t)
 	// Session existence is validated before the body (vibe-trial S4: an
 	// unknown session used to report the misleading "text is required").
 	if resp, _ := postJSON(t, ts.URL+"/api/sessions/no-such/continue", testToken,
@@ -191,5 +195,31 @@ func TestContinueValidation(t *testing.T) {
 	}
 	if len(q.calls) != 0 {
 		t.Fatalf("no re-dispatch expected for invalid input, got %d", len(q.calls))
+	}
+}
+
+// TestCanonicalHookSessionID verifies that a Claude hook's own UUID is mapped
+// to the task session shown in the console, so one approval drives one task.
+func TestCanonicalHookSessionID(t *testing.T) {
+	_, _, _, q, srv := newContinueDaemon(t)
+	cwd := `D:\DevTools\AgentHub`
+	q.tasks = []*acpclient.Task{
+		{ID: "task_old", AgentKind: acpclient.AgentKindClaudeCode, CWD: cwd, SessionID: "task-old", State: acpclient.TaskRunning, CreatedAt: 100},
+		{ID: "task_new", AgentKind: acpclient.AgentKindClaudeCode, CWD: cwd + `\`, SessionID: "task-new", State: acpclient.TaskRunning, CreatedAt: 200},
+		{ID: "task_codex", AgentKind: acpclient.AgentKindCodex, CWD: cwd, SessionID: "task-codex", State: acpclient.TaskRunning, CreatedAt: 300},
+		{ID: "task_other", AgentKind: acpclient.AgentKindClaudeCode, CWD: `D:\Other`, SessionID: "task-other", State: acpclient.TaskRunning, CreatedAt: 400},
+	}
+	in := &acpclient.HookIntake{SessionID: "b7b84d1c", Cwd: cwd, AgentKind: acpclient.AgentKindClaudeCode}
+	if got := srv.canonicalHookSessionID(context.Background(), in); got != "task-new" {
+		t.Fatalf("canonical session = %q, want task-new", got)
+	}
+	in.Cwd = ""
+	if got := srv.canonicalHookSessionID(context.Background(), in); got != "b7b84d1c" {
+		t.Fatalf("empty cwd fallback = %q, want reported ID", got)
+	}
+	q.tasks = nil
+	in.Cwd = cwd
+	if got := srv.canonicalHookSessionID(context.Background(), in); got != "b7b84d1c" {
+		t.Fatalf("no running task fallback = %q, want reported ID", got)
 	}
 }

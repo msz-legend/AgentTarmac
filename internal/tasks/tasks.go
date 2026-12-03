@@ -45,6 +45,7 @@ type Store interface {
 	CreateSession(ctx context.Context, s *acpclient.Session) error
 	UpdateSession(ctx context.Context, s *acpclient.Session) error
 	GetSession(ctx context.Context, id string) (*acpclient.Session, error)
+	ListSessions(ctx context.Context) ([]*acpclient.Session, error)
 }
 
 // Queue is the task dispatcher. All methods are safe for concurrent use.
@@ -53,6 +54,7 @@ type Queue struct {
 	sink              EventSink
 	frames            FrameDispatch
 	hookCommand       string // hub-hook command for managed CC approvals
+	hookToken         string // Bearer token inherited by child hooks (AGENTHUB_TOKEN)
 	permissionDecider func(ctx context.Context, kind string, in acpclient.HookIntake) (acpclient.Decision, string, error)
 	concurrency       int
 	taskTimeout       time.Duration // hard cap per managed run (0 = no cap)
@@ -146,6 +148,8 @@ func (q *Queue) SetTaskTimeout(d time.Duration) {
 // settles their session rows to a terminal state (vibe-trial A6: sessions
 // used to stay "active" forever after a restart). It also sweeps temp
 // settings files leaked by crashed runs (S7).
+const staleSessionAfter = 24 * time.Hour
+
 func (q *Queue) recoverOrphans() {
 	ctx := context.Background()
 	running, err := q.store.ListTasks(ctx, acpclient.TaskRunning)
@@ -162,20 +166,33 @@ func (q *Queue) recoverOrphans() {
 		}
 		q.emit(t, "failed")
 	}
-	sweepStaleSettings()
+	// Attached sessions have no task row to settle, so they used to stay
+	// "running / stale" forever after the agent disappeared (PM-REVIEW
+	// 2026-11-17 P0-2). Only sweep attached rows idle for a full day: a live
+	// attached agent may legitimately be quiet for minutes or hours.
+	if sessions, err := q.store.ListSessions(ctx); err == nil {
+		cutoff := time.Now().Add(-staleSessionAfter).Unix()
+		for _, sess := range sessions {
+			if sess == nil || sess.IsTerminal || sess.Origin != acpclient.OriginAttached || sess.UpdatedAt >= cutoff {
+				continue
+			}
+			q.settleSession(ctx, sess.ID, acpclient.StatusFailed, "session inactive before daemon restart", 0)
+		}
+	}
+	sweepStaleClaudeConfigs()
 }
 
-// sweepStaleSettings deletes agenthub-task-*-settings.json files older than
+// sweepStaleClaudeConfigs deletes per-task CLAUDE_CONFIG_DIR dirs older than
 // a day from the temp dir (crashed runs never cleaned them up, S7).
-func sweepStaleSettings() {
-	matches, err := filepath.Glob(filepath.Join(os.TempDir(), "agenthub-task-*-settings.json"))
+func sweepStaleClaudeConfigs() {
+	matches, err := filepath.Glob(filepath.Join(os.TempDir(), "agenthub-task-*-config"))
 	if err != nil {
 		return
 	}
 	cutoff := time.Now().Add(-24 * time.Hour)
 	for _, m := range matches {
-		if st, err := os.Stat(m); err == nil && st.ModTime().Before(cutoff) {
-			_ = os.Remove(m)
+		if st, err := os.Stat(m); err == nil && st.IsDir() && st.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(m)
 		}
 	}
 }
@@ -470,7 +487,7 @@ func (q *Queue) tryStart(ctx context.Context, t *acpclient.Task) bool {
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
-	cmd, settingsFile, err := q.spawnCommand(runCtx, t, sessionID)
+	cmd, configDir, err := q.spawnCommand(runCtx, t, sessionID)
 	if err != nil {
 		cancel()
 		// Roll back the session row so the board stays truthful.
@@ -514,8 +531,8 @@ func (q *Queue) tryStart(ctx context.Context, t *acpclient.Task) bool {
 		if err != nil && timedOut.Load() {
 			err = fmt.Errorf("task timeout after %s", q.taskTimeout)
 		}
-		if settingsFile != "" {
-			_ = os.Remove(settingsFile)
+		if configDir != "" {
+			_ = os.RemoveAll(configDir)
 		}
 		q.mu.Lock()
 		delete(q.running, t.ID)
@@ -609,6 +626,66 @@ func resolveAgentBinary(kind string) (string, error) {
 	return p, nil
 }
 
+// isolatedClaudeConfigDir builds a per-task CLAUDE_CONFIG_DIR so the user's
+// global PreToolUse hook cannot run alongside the managed hub-hook (that
+// produces duplicate approvals and stale-token 401s). Non-hook settings such
+// as model routing and env are preserved; hooks are replaced with ours.
+func isolatedClaudeConfigDir(sessionID, taskID, hookCommand string) (string, error) {
+	dir := filepath.Join(os.TempDir(), "agenthub-task-"+sessionID+"-"+taskID+"-config")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	settings := map[string]any{}
+	sourceDir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if sourceDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		sourceDir = filepath.Join(home, ".claude")
+	}
+	raw, err := os.ReadFile(filepath.Join(sourceDir, "settings.json"))
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			return "", fmt.Errorf("parse %s: %w", filepath.Join(sourceDir, "settings.json"), err)
+		}
+	case os.IsNotExist(err):
+		// Fresh installs have no global settings; auth/model env comes from daemon.
+	default:
+		return "", err
+	}
+	delete(settings, "hooks")
+	settings["hooks"] = map[string]any{
+		"PreToolUse": []any{
+			map[string]any{
+				"matcher": "*",
+				"hooks": []any{
+					map[string]any{"type": "command", "command": hookCommand, "timeout": 600},
+				},
+			},
+		},
+	}
+	out, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, out, 0o600); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// hookEnv returns the child environment with the Hub token injected. The
+// PreToolUse hook inherits it and authenticates /api/hook/intake.
+func hookEnv(base []string, token string) []string {
+	if token == "" {
+		return base
+	}
+	return append(append([]string{}, base...), "AGENTHUB_TOKEN="+token)
+}
+
 // spawnCommand builds the headless agent command for a managed task.
 //
 //	claude_code: `claude -p <prompt> --output-format stream-json --verbose
@@ -629,27 +706,11 @@ func (q *Queue) spawnCommand(ctx context.Context, t *acpclient.Task, sessionID s
 		if q.hookCommand == "" {
 			return nil, "", fmt.Errorf("managed claude_code 需要 hub-hook（-hook-path 未配置或文件缺失）")
 		}
-		settings := map[string]any{
-			"hooks": map[string]any{
-				"PreToolUse": []any{map[string]any{
-					"matcher": "",
-					"hooks":   []any{map[string]any{"type": "command", "command": q.hookCommand}},
-				}},
-			},
-		}
-		raw, err := json.Marshal(settings)
+		configDir, err := isolatedClaudeConfigDir(sessionID, t.ID, q.hookCommand)
 		if err != nil {
 			return nil, "", err
 		}
-		// Include the task id so concurrent tasks never collide on the same
-		// temp settings file (session id alone repeats across retries).
-		file := filepath.Join(os.TempDir(), "agenthub-task-"+sessionID+"-"+t.ID+"-settings.json")
-		if err := os.WriteFile(file, raw, 0o600); err != nil {
-			return nil, "", err
-		}
-		args := []string{"-p", t.Prompt,
-			"--output-format", "stream-json", "--verbose",
-			"--settings", file}
+		args := []string{"-p", t.Prompt, "--output-format", "stream-json", "--verbose"}
 		// Session control C-3: a resume turn continues the SAME agent
 		// conversation via the agent's real session id (captured by C-1).
 		if agentID := q.agentSessionIDOf(ctx, sessionID); agentID != "" {
@@ -657,7 +718,8 @@ func (q *Queue) spawnCommand(ctx context.Context, t *acpclient.Task, sessionID s
 		}
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Dir = t.CWD
-		return cmd, file, nil
+		cmd.Env = hookEnv(append(os.Environ(), "CLAUDE_CONFIG_DIR="+configDir), q.hookToken)
+		return cmd, configDir, nil
 	}
 	// opencode (ACP stdio server: `opencode acp`).
 	if t.AgentKind == acpclient.AgentKindOpenCode {
@@ -755,11 +817,15 @@ func newScanner(r io.Reader) *bufio.Scanner {
 
 var cryptoRand = rand.Reader
 
+// truncate keeps at most n Unicode code points (not bytes). Byte slicing
+// split a Chinese prompt mid-rune and rendered U+FFFD in the task ledger
+// (PM-REVIEW 2026-11-17 P1-6).
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	r := []rune(s)
+	if len(r) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return string(r[:n]) + "…"
 }
 
 // SetSpawner overrides the headless command construction (tests inject a
@@ -767,6 +833,11 @@ func truncate(s string, n int) string {
 func (q *Queue) SetSpawner(fn func(ctx context.Context, t *acpclient.Task, sessionID string) (*exec.Cmd, string, error)) {
 	q.spawner = fn
 }
+
+// SetHookToken supplies the daemon API token to managed child processes. The
+// Claude Code PreToolUse hook inherits this environment and uses it to call
+// /api/hook/intake; without it every approval fails closed with HTTP 401.
+func (q *Queue) SetHookToken(token string) { q.hookToken = token }
 
 // SetPermissionDecider injects the approval inbox for ACP-managed tasks
 // (opencode/hermes). main.go wires it to Bridge.AdapterFor(kind).IntakeToolCall

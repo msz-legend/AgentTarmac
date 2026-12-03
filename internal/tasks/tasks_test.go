@@ -14,11 +14,28 @@ import (
 )
 
 type memStore struct {
-	mu    sync.Mutex
-	tasks map[string]*acpclient.Task
+	mu       sync.Mutex
+	tasks    map[string]*acpclient.Task
+	sessions map[string]*acpclient.Session
 }
 
-func newMemStore() *memStore { return &memStore{tasks: map[string]*acpclient.Task{}} }
+func TestHookEnvInjectsToken(t *testing.T) {
+	base := []string{"PATH=/bin"}
+	got := hookEnv(base, "secret-token")
+	if len(got) != 2 || got[0] != "PATH=/bin" || got[1] != "AGENTHUB_TOKEN=secret-token" {
+		t.Fatalf("hookEnv = %#v", got)
+	}
+	if base[0] != "PATH=/bin" || len(base) != 1 {
+		t.Fatalf("hookEnv mutated its input: %#v", base)
+	}
+	if got := hookEnv(base, ""); len(got) != 1 || got[0] != "PATH=/bin" {
+		t.Fatalf("hookEnv with empty token = %#v", got)
+	}
+}
+
+func newMemStore() *memStore {
+	return &memStore{tasks: map[string]*acpclient.Task{}, sessions: map[string]*acpclient.Session{}}
+}
 
 func (m *memStore) InsertTask(_ context.Context, t *acpclient.Task) error {
 	m.mu.Lock()
@@ -59,11 +76,27 @@ func (m *memStore) UpdateTask(_ context.Context, t *acpclient.Task) error {
 	m.tasks[t.ID] = &cp
 	return nil
 }
-func (m *memStore) CreateSession(context.Context, *acpclient.Session) error { return nil }
-func (m *memStore) UpdateSession(context.Context, *acpclient.Session) error { return nil }
+func (m *memStore) CreateSession(_ context.Context, s *acpclient.Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *s
+	m.sessions[s.ID] = &cp
+	return nil
+}
+func (m *memStore) UpdateSession(_ context.Context, s *acpclient.Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *s
+	m.sessions[s.ID] = &cp
+	return nil
+}
 func (m *memStore) GetSession(_ context.Context, id string) (*acpclient.Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if sess, ok := m.sessions[id]; ok {
+		cp := *sess
+		return &cp, nil
+	}
 	for _, t := range m.tasks {
 		if t.SessionID == id {
 			return &acpclient.Session{
@@ -77,6 +110,16 @@ func (m *memStore) GetSession(_ context.Context, id string) (*acpclient.Session,
 		}
 	}
 	return nil, acpclient.ErrNotFound
+}
+func (m *memStore) ListSessions(context.Context) ([]*acpclient.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*acpclient.Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		cp := *s
+		out = append(out, &cp)
+	}
+	return out, nil
 }
 
 type eventLog struct {
@@ -117,6 +160,40 @@ func fakeAgentScript(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return script
+}
+
+// Attached sessions have no task row to settle; a daemon restart used to
+// leave them "running" forever (PM-REVIEW 2026-11-17 P0-2).
+func TestRecoverOrphansSettlesStaleAttachedSession(t *testing.T) {
+	store := newMemStore()
+	now := time.Now()
+	store.sessions["s-old"] = &acpclient.Session{ID: "s-old", Status: acpclient.StatusRunning, Origin: acpclient.OriginAttached, UpdatedAt: now.Add(-48 * time.Hour).Unix()}
+	store.sessions["s-live"] = &acpclient.Session{ID: "s-live", Status: acpclient.StatusRunning, Origin: acpclient.OriginAttached, UpdatedAt: now.Unix()}
+	q := New(store, &eventLog{}, nullDispatch{}, "", 1)
+	q.recoverOrphans()
+	old, err := store.GetSession(context.Background(), "s-old")
+	if err != nil || !old.IsTerminal || old.Status != acpclient.StatusFailed {
+		t.Fatalf("stale attached session not settled: %+v, err=%v", old, err)
+	}
+	live, _ := store.GetSession(context.Background(), "s-live")
+	if live.IsTerminal {
+		t.Fatal("recently active attached session was wrongly settled")
+	}
+}
+
+// truncate must cut on rune boundaries: byte slicing produced U+FFFD in
+// Chinese task titles (PM-REVIEW 2026-11-17 P1-6).
+func TestTruncateRuneSafe(t *testing.T) {
+	got := truncate("派发已验证正确执行", 4)
+	if got != "派发已验…" {
+		t.Fatalf("truncate = %q, want %q", got, "派发已验…")
+	}
+	if n := len([]rune(got)); n != 5 {
+		t.Fatalf("truncate produced %d runes, want 5", n)
+	}
+	if keep := truncate("短文本", 80); keep != "短文本" {
+		t.Fatalf("short text changed: %q", keep)
+	}
 }
 
 func TestTaskQueueEndToEnd(t *testing.T) {

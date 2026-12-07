@@ -38,7 +38,6 @@ func main() {
 		bootstrapCode = flag.String("bootstrap-code", "", "one-time Web console bootstrap code (default: generated and printed at startup)")
 		legacyToken   = flag.Bool("legacy-token-file", false, "also write the daemon token to <data>/token for legacy CLI clients")
 		retentionDays = flag.String("retention-days", "90", "session retention in days; 0 = keep forever (PRD D9 default; suggest 90 for a rolling window)")
-		hookPath      = flag.String("hook-path", "", "hub-hook binary for managed CC approvals (default: hub-hook(.exe) next to this binary)")
 		wecomWebhook  = flag.String("wecom-webhook", "", "WeCom group-bot full webhook URL (default: $AGENTHUB_WECOM_WEBHOOK; PRD M2)")
 		wecomBotID    = flag.String("wecom-bot-id", "", "WeCom group-bot id (default: $AGENTHUB_WECOM_BOT_ID)")
 		wecomBotToken = flag.String("wecom-bot-token", "", "WeCom group-bot token (used as webhook key; default: $AGENTHUB_WECOM_BOT_TOKEN)")
@@ -98,11 +97,11 @@ func main() {
 	// the vendor CLI; output flows back through the frame pipeline.
 	srv.SetRunner(runner.New(runnerSink{bridge: bridge}, logger))
 
-	// F6 task queue (PRD D13): 任务队列 + 看板 + 全托管派发. Managed Claude
-	// Code runs carry a settings file routing PreToolUse through hub-hook so
-	// approvals land in the same inbox.
-	queue := tasks.New(store, bridge, runnerSink{bridge: bridge}, resolveHookCommand(*hookPath), *taskConc)
-	queue.SetHookToken(apiToken)
+	// F6 task queue (PRD D13): 任务队列 + 看板 + 全托管派发. Managed agents
+	// dispatch via ACP adapters (claude-agent-acp / codex-acp / opencode acp
+	// / hermes-acp) whose permission modes route every tool use through
+	// session/request_permission into the unified approval inbox.
+	queue := tasks.New(store, bridge, runnerSink{bridge: bridge}, *taskConc)
 	// Pause persistence (vibe-trial B11) + per-run watchdog (vibe-trial A1).
 	queue.SetStatePath(filepath.Join(*data, "queue_state.json"))
 	if *taskTimeoutMin > 0 {
@@ -110,10 +109,9 @@ func main() {
 	}
 	srv.SetTasks(queue)
 
-	// ACP-managed tasks (opencode `acp` / hermes-acp) route every
-	// session/request_permission through the unified Hub inbox: the same
-	// BaseAdapter the connectors use answers the gate, so a human verdict in
-	// the placement queue unblocks the agent exactly like CC/Codex hooks.
+	// ACP-managed tasks route every session/request_permission through the
+	// unified Hub inbox: the same BaseAdapter the connectors use answers the
+	// gate, so a human verdict in the placement queue unblocks the agent.
 	queue.SetPermissionDecider(func(ctx context.Context, kind string, in acpclient.HookIntake) (acpclient.Decision, string, error) {
 		a, err := bridge.AdapterFor(kind)
 		if err != nil {
@@ -124,11 +122,7 @@ func main() {
 
 	// File-system browser + recent-CWD memory for task dispatch (PC + Web).
 	srv.SetFSBrowser(*data)
-	if hookCmd := resolveHookCommand(*hookPath); hookCmd != "" {
-		logger.Printf("task queue ready (concurrency %d, managed CC approvals via hub-hook)", *taskConc)
-	} else {
-		logger.Printf("task queue ready (concurrency %d; hub-hook not found — managed claude_code tasks will fail fast; build it with go build -o hub-hook.exe ./cmd/hub-hook)", *taskConc)
-	}
+	logger.Printf("task queue ready (concurrency %d; managed agents dispatch via ACP adapters — claude-agent-acp/codex-acp must be on PATH)", *taskConc)
 
 	// Feishu webhook notifier (decision F).
 	webhook := *feishuWebhook
@@ -423,30 +417,4 @@ type runnerSink struct{ bridge *server.Bridge }
 func (s runnerSink) Dispatch(agentKind, method string, params json.RawMessage) error {
 	_, err := s.bridge.DispatchFrame(server.InboundFrame{AgentKind: agentKind, Method: method, Params: params})
 	return err
-}
-
-// resolveHookCommand finds the hub-hook binary for managed CC approvals.
-// Empty = not found (managed claude_code tasks then fail fast with a clear
-// error instead of running ungated). The token placeholder is substituted at
-// task start by the settings file builder — v1 keeps it simple by baking the
-// daemon's own token discovery into the hook via AGENTHUB_TOKEN set here.
-func resolveHookCommand(flagPath string) string {
-	candidates := []string{}
-	if flagPath != "" {
-		candidates = append(candidates, flagPath)
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		ext := ""
-		if runtime.GOOS == "windows" {
-			ext = ".exe"
-		}
-		candidates = append(candidates, filepath.Join(dir, "hub-hook"+ext))
-	}
-	for _, c := range candidates {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() {
-			return fmt.Sprintf("%q", c)
-		}
-	}
-	return ""
 }

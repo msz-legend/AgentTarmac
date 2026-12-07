@@ -33,11 +33,6 @@
         "filter": ["**/*"]
       },
       {
-        "from": "../bin/hub-hook.exe",
-        "to": "bin/hub-hook.exe",
-        "filter": ["**/*"]
-      },
-      {
         "from": "icon.ico",
         "to": "icon.ico",
         "filter": ["**/*"]

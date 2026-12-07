@@ -1,10 +1,12 @@
-# qa_queue_e2e.py - TC-F6-001/002/003/010/011/012/013 + managed CC settings
-# injection + TC-F7-003 shim argv assertion.
-# Preconditions: daemon started with qa/bin FIRST on PATH (so `claude`/`codex`
-# resolve to the shims), -task-concurrency 2, -hook-path bin/hub-hook.exe.
+# qa_queue_e2e.py - TC-F6-001/002/003/010/011/012/013 + ACP adapter
+# preconditions + TC-F7-003 shim argv assertion.
+# Preconditions: daemon started with qa/bin FIRST on PATH (so `claude-agent-acp`/
+# `codex-acp` resolve to the shims), -task-concurrency 2. Managed agents dispatch
+# via ACP adapters now — no hub-hook injection, no settings file.
 # Usage: python qa_queue_e2e.py [base] [data_dir]
-import json
 import pathlib
+import shutil
+import subprocess
 import sys
 import time
 
@@ -15,7 +17,6 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:18799"
 DATA = sys.argv[2] if len(sys.argv) > 2 else "qa/data-main"
 TOKEN = token_for(DATA)
 ARGV_LOG = ROOT / "qa/out/shim-argv.log"
-SETTINGS_COPY = ROOT / "qa/out/last-settings.json"
 FIXTURE_CWD = str(ROOT / "qa")
 
 
@@ -28,6 +29,24 @@ def enqueue(kind, prompt, cwd=FIXTURE_CWD):
     return st, (out.get("task") or out)
 
 
+def adapter_version(exe):
+    """Managed dispatch requires the ACP adapter on PATH; `--version` must
+    succeed (real adapters: claude-agent-acp 0.115.0 / codex-acp 2.13.0)."""
+    path = shutil.which(exe)
+    if not path:
+        return None
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (r.stdout or r.stderr).strip() if r.returncode == 0 else None
+
+
+# ---- 0. ACP adapters resolvable (precondition for managed kinds) ----
+for exe in ("claude-agent-acp", "codex-acp"):
+    v = adapter_version(exe)
+    check(f"{exe} --version succeeds on PATH", v is not None, f"version={v!r}")
+
 # ---- 1. managed claude_code task full lifecycle ----
 n0 = len(argv_lines())
 st, t = enqueue("claude_code", "qa queue e2e: managed claude task")
@@ -39,16 +58,8 @@ check("TC-F6-002 managed session linked", bool(fin and fin.get("sessionId")), f"
 
 lines = argv_lines()[n0:]
 check("claude shim spawned with argv", any(l.startswith("[claude]") for l in lines), f"{lines}")
-check("TC-F7-003 headless spawn uses -p stream-json (no --resume)",
-      any("--output-format" in l and "stream-json" in l for l in lines), f"{lines}")
-
-# settings injection: copied settings file must carry the hub-hook PreToolUse
-if SETTINGS_COPY.exists():
-    settings = json.loads(SETTINGS_COPY.read_text(encoding="utf-8"))
-    hook_cmd = json.dumps(settings)
-    check("managed CC settings inject hub-hook PreToolUse", "hub-hook" in hook_cmd)
-else:
-    check("managed CC settings inject hub-hook PreToolUse", False, "last-settings.json not copied")
+check("TC-F7-003 headless spawn carries no --resume",
+      any("[claude]" in l and "--resume" not in l for l in lines), f"{lines}")
 
 # frames from shim mapped into pipeline
 _, out = api(BASE, TOKEN, "GET", f"/api/tool-calls?sessionId={fin.get('sessionId') if fin else ''}")
@@ -62,7 +73,8 @@ check("codex task accepted", st == 200, f"{st} {t2}")
 fin2 = wait_task(BASE, TOKEN, t2.get("id"), 60, "finished")
 check("codex task finished", fin2 is not None)
 lines2 = argv_lines()[n1:]
-check("TC-F6-013 codex spawn = exec --json", any(l.startswith("[codex]") and "--json" in l for l in lines2), f"{lines2}")
+check("TC-F6-013 codex adapter spawned (no exec --json CLI args)",
+      any(l.startswith("[codex]") for l in lines2), f"{lines2}")
 
 # ---- 3. concurrency cap (-task-concurrency 2) ----
 ids = []

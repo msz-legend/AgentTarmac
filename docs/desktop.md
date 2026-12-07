@@ -8,7 +8,7 @@ AgentHub 桌面客户端基于 Electron（v40.10.2）+ electron-builder（v26）
 |------|------|------|
 | `AgentTarmac-Setup-0.2.0.exe` | 116.8 MB | NSIS 安装包（oneClick, perMachine: false, 可选安装目录，创建桌面 + 开始菜单快捷方式） |
 | `AgentTarmac-Portable-0.2.0.exe` | 105.59 MB | 免安装便携版 |
-| `dist/win-unpacked/` | 204.04 MB | 解包目录（含 `resources\bin\{agenthubd,agenthub-connect,hub-hook}.exe`） |
+| `dist/win-unpacked/` | 204.04 MB | 解包目录（含 `resources\bin\{agenthubd,agenthub-connect}.exe`） |
 
 ## 构建命令
 
@@ -39,7 +39,6 @@ npm run dist     # electron-builder --win nsis 打包安装包 + 便携版
 | `AGENTHUB_DATA` | 数据目录（默认 `D:\DevTools\AgentHub\data`） |
 | `AGENTHUBD_PATH` | daemon 二进制路径 |
 | `AGETHUB_CONNECT_PATH` | 连接器二进制路径 |
-| `HUB_HOOK_PATH` | hub-hook 二进制路径 |
 | `AGENTHUB_OPENCODE_PATH` | OpenCode 可执行文件 |
 | `AGENTHUB_HERMES_PATH` | Hermes 可执行文件 |
 

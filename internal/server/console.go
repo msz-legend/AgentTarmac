@@ -655,10 +655,10 @@ func (s *Server) handleSessionContinue(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			// Session control C-4: when the agent's REAL session id is known
-			// (captured by C-1 runners), a continue is a RESUME TURN on the
-			// same session row — `claude --resume <agentId>` / `codex exec
-			// resume <agentId>` continue the same conversation, and events
-			// keep flowing into this session (turns/answer accumulate).
+			// (recorded by the ACP pump), a continue is a RESUME TURN on the
+			// same session row — the pump sends `session/resume` so the agent
+			// continues the same conversation, and events keep flowing into
+			// this session (turns/answer accumulate).
 			if sess.AgentSessionID != "" &&
 				(sess.AgentKind == acpclient.AgentKindClaudeCode || sess.AgentKind == acpclient.AgentKindCodex) {
 				t, err := s.tasks.EnqueueInSession(r.Context(), sess.AgentKind, sess.CWD, text, id)

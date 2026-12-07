@@ -1,19 +1,24 @@
 // Package tasks implements the PRD F6 unified operations plane (D13): a
-// task queue + board backing fully-managed dispatch. This file adds ACP
-// stdio server driving for opencode (`opencode acp`) and hermes
-// (`hermes-acp`) as managed tasks, preserving the unified Hub approval
-// inbox — every `session/request_permission` is routed through
-// IntakeToolCall so a human verdict lands in the same placement queue as
-// Claude Code / Codex hooks.
+// task queue + board backing fully-managed dispatch. This file drives every
+// managed agent as an ACP stdio server — claude-agent-acp (claude_code),
+// codex-acp (codex), `opencode acp` (opencode) and hermes-acp (hermes) —
+// preserving the unified Hub approval inbox: every
+// `session/request_permission` is routed through IntakeToolCall so a human
+// verdict lands in the same placement queue for all four kinds.
 //
 // Dataflow contract (vibe-trial 2026-11-10 findings A1/A2/A3):
 //   - exactly ONE reader pumps the agent's stdout for the whole task life
 //     (a json.Decoder pre-read buffer next to a Scanner silently drops
 //     frames that arrive while the decoder holds them);
-//   - the handshake is initialize -> session/new -> session/prompt with
-//     id-correlated responses, so notifications that interleave (real
-//     opencode/hermes emit session/update at any time) are handled on the
-//     way instead of being mistaken for handshake responses;
+//   - the handshake is initialize -> session/new|session/resume ->
+//     session/prompt with id-correlated responses, so notifications that
+//     interleave (real agents emit session/update at any time) are handled
+//     on the way instead of being mistaken for handshake responses;
+//   - the client proposes protocol v2 and stores the negotiated version:
+//     claude-agent-acp / codex-acp serve v2 (session/resume available),
+//     opencode/hermes answer v1 (always session/new, as before). Wire
+//     shapes for session/update and session/request_permission are
+//     compatible across v1/v2 for our non-AIR usage;
 //   - ACP `session/update` params `{sessionId, update}` are translated to
 //     Hub frames keyed by the Hub task session id before Dispatch.
 package tasks
@@ -22,6 +27,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -39,6 +45,33 @@ type permissionDecider func(ctx context.Context, kind string, in acpclient.HookI
 // compliant agent answers in milliseconds; when it does not, the task must
 // fail fast instead of pinning a concurrency slot forever (vibe-trial A1).
 const acpHandshakeTimeout = 60 * time.Second
+
+// acpProposedVersion is the protocol version the client proposes at
+// initialize. All managed adapters understand ≥2 (opencode/hermes answer
+// v1); the negotiated version decides whether session/resume is attempted.
+const acpProposedVersion = 2
+
+// acpServerError is a JSON-RPC error response from the agent, typed so the
+// resume fallback can match method-not-found / invalid-params / unknown-
+// session codes without string parsing.
+type acpServerError struct {
+	method  string
+	code    int
+	message string
+}
+
+func (e *acpServerError) Error() string {
+	return fmt.Sprintf("%s error %d: %s", e.method, e.code, e.message)
+}
+
+// acpResumeFallbackCodes are the JSON-RPC errors that mean "this agent does
+// not serve session/resume (or the recorded session id is unknown to it)"
+// — resume then falls back to session/new exactly once.
+var acpResumeFallbackCodes = map[int]bool{
+	-32601: true, // method not found
+	-32602: true, // invalid params
+	-32002: true, // unknown/invalid session (agent-specific range)
+}
 
 type jsonrpcMessage struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -63,15 +96,17 @@ type acpPump struct {
 	hubSess  string // Hub task session id (task-*)
 	enc      *json.Encoder
 	sc       *bufio.Scanner
-	agentSes string // agent-side session id from session/new
+	agentSes string // agent-side session id from session/new|session/resume
+	protocol int    // negotiated protocol version (client proposes 2)
 	seq      int    // last JSON-RPC request id we minted
 }
 
-// streamACP drives a stdio ACP server (opencode `acp` / hermes `hermes-acp`)
-// as a managed task. Handshake: initialize -> session/new -> session/prompt.
-// session/update notifications are translated and dispatched to the Hub UI;
-// session/request_permission blocks on permissionDecider for a human verdict.
-// The task ends when session/prompt returns or the process exits.
+// streamACP drives a stdio ACP adapter (claude-agent-acp / codex-acp /
+// `opencode acp` / hermes-acp) as a managed task. Handshake: initialize ->
+// session/new or session/resume -> session/prompt. session/update
+// notifications are translated and dispatched to the Hub UI;
+// session/request_permission blocks on permissionDecider for a human
+// verdict. The task ends when session/prompt returns or the process exits.
 func (q *Queue) streamACP(ctx context.Context, t *acpclient.Task, sessionID string, cmd *exec.Cmd) error {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -102,12 +137,14 @@ func (q *Queue) streamACP(ctx context.Context, t *acpclient.Task, sessionID stri
 		sc:      newScanner(stdout),
 	}
 
-	// 1. initialize
+	// 1. initialize — propose protocol v2 and keep whatever the agent
+	// answers with (claude-agent-acp / codex-acp serve 2; opencode/hermes
+	// answer 1 and keep the v1 wire shapes).
 	initID := p.nextID()
 	if err := p.send(map[string]any{
 		"jsonrpc": "2.0", "id": initID, "method": "initialize",
 		"params": map[string]any{
-			"protocolVersion": 1,
+			"protocolVersion": acpProposedVersion,
 			"clientCapabilities": map[string]any{
 				"fs":       map[string]any{"readTextFile": true, "writeTextFile": true},
 				"terminal": false,
@@ -116,33 +153,84 @@ func (q *Queue) streamACP(ctx context.Context, t *acpclient.Task, sessionID stri
 	}); err != nil {
 		return fmt.Errorf("initialize: %w", err)
 	}
-	if _, err := p.roundTrip(ctx, initID, "initialize"); err != nil {
-		return err
-	}
-
-	// 2. session/new — the server generates its own sessionId; keep the
-	// Hub's task id as a fallback for agents that never send one.
-	newID := p.nextID()
-	if err := p.send(map[string]any{
-		"jsonrpc": "2.0", "id": newID, "method": "session/new",
-		"params": map[string]any{
-			"cwd":        t.CWD,
-			"mcpServers": []any{},
-		},
-	}); err != nil {
-		return fmt.Errorf("session/new: %w", err)
-	}
-	resp, err := p.roundTrip(ctx, newID, "session/new")
+	initResp, err := p.roundTrip(ctx, initID, "initialize")
 	if err != nil {
 		return err
 	}
-	p.agentSes = sessionID
-	if resp.Result != nil {
-		var newRes struct {
-			SessionID string `json:"sessionId"`
+	p.protocol = 1
+	if initResp.Result != nil {
+		var initRes struct {
+			ProtocolVersion int `json:"protocolVersion"`
 		}
-		if err := json.Unmarshal(resp.Result, &newRes); err == nil && newRes.SessionID != "" {
-			p.agentSes = newRes.SessionID
+		if err := json.Unmarshal(initResp.Result, &initRes); err == nil && initRes.ProtocolVersion > 0 {
+			p.protocol = initRes.ProtocolVersion
+		}
+	}
+
+	// 2. session/new, or session/resume when the agent-side session id is
+	// already recorded (session control C-3: a resume turn continues the
+	// SAME agent conversation) and the negotiated protocol serves v2.
+	// v2 resume is state-sync only — no replayFrom, no history replay.
+	p.agentSes = sessionID
+	resumed := false
+	if agentID := q.agentSessionIDOf(ctx, sessionID); agentID != "" && p.protocol >= 2 {
+		resumeID := p.nextID()
+		if rerr := p.send(map[string]any{
+			"jsonrpc": "2.0", "id": resumeID, "method": "session/resume",
+			"params": map[string]any{
+				"sessionId":  agentID,
+				"cwd":        t.CWD,
+				"mcpServers": []any{},
+			},
+		}); rerr != nil {
+			return fmt.Errorf("session/resume: %w", rerr)
+		}
+		resp, rerr := p.roundTrip(ctx, resumeID, "session/resume")
+		var rpcErr *acpServerError
+		switch {
+		case rerr != nil && errors.As(rerr, &rpcErr) && acpResumeFallbackCodes[rpcErr.code]:
+			// Adapter never implemented resume / session id expired: fall
+			// back to a fresh session exactly once.
+		case rerr != nil:
+			return rerr
+		default:
+			resumed = true
+			p.agentSes = agentID
+			if resp.Result != nil {
+				var resRes struct {
+					SessionID string `json:"sessionId"`
+				}
+				if err := json.Unmarshal(resp.Result, &resRes); err == nil && resRes.SessionID != "" {
+					p.agentSes = resRes.SessionID
+				}
+			}
+		}
+	}
+
+	if !resumed {
+		// Fresh session — the server generates its own sessionId; keep the
+		// Hub's task id as a fallback for agents that never send one.
+		newID := p.nextID()
+		if err := p.send(map[string]any{
+			"jsonrpc": "2.0", "id": newID, "method": "session/new",
+			"params": map[string]any{
+				"cwd":        t.CWD,
+				"mcpServers": []any{},
+			},
+		}); err != nil {
+			return fmt.Errorf("session/new: %w", err)
+		}
+		resp, err := p.roundTrip(ctx, newID, "session/new")
+		if err != nil {
+			return err
+		}
+		if resp.Result != nil {
+			var newRes struct {
+				SessionID string `json:"sessionId"`
+			}
+			if err := json.Unmarshal(resp.Result, &newRes); err == nil && newRes.SessionID != "" {
+				p.agentSes = newRes.SessionID
+			}
 		}
 	}
 	// Record the agent-generated session id on the Hub session row so resume
@@ -267,7 +355,11 @@ func (p *acpPump) roundTrip(ctx context.Context, id int, what string) (jsonrpcMe
 			return jsonrpcMessage{}, fmt.Errorf("%s response: %w", what, r.err)
 		}
 		if r.msg.Error != nil {
-			return jsonrpcMessage{}, fmt.Errorf("%s error %d: %s", what, r.msg.Error.Code, r.msg.Error.Message)
+			return jsonrpcMessage{}, &acpServerError{
+				method:  what,
+				code:    r.msg.Error.Code,
+				message: r.msg.Error.Message,
+			}
 		}
 		return r.msg, nil
 	case <-deadline:

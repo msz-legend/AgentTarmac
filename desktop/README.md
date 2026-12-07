@@ -77,7 +77,7 @@ npm run dist
 
 打包配置要点（`package.json` 的 `build` 字段）：
 
-- `extraResources` 内嵌 `bin\agenthubd.exe` / `bin\agenthub-connect.exe` / `bin\hub-hook.exe` 与 `icon.ico`，因此安装后无需预装 daemon；
+- `extraResources` 内嵌 `bin\agenthubd.exe` / `bin\agenthub-connect.exe` 与 `icon.ico`，因此安装后无需预装 daemon；
 - `win.icon` = `icon.ico`（256×256，暖色圆角板 + Agent 节点连线）；
 - `nsis.oneClick: false` + `allowToChangeInstallationDirectory: true`，用户可选安装目录；
 - 未配置代码签名证书 → 安装包不签名（electron-builder 会提示 `signing is skipped`），安装时可能有 SmartScreen 提示。
@@ -91,8 +91,9 @@ npm run dist
 | `AGENTHUBD_PATH` | 自动查找 | daemon 可执行文件路径 |
 | `AGENTHUB_KEYRING_SERVICE` | `AgentHub` | daemon Token 所在的 OS 凭据库服务名 |
 | `AGETHUB_CONNECT_PATH` | 自动查找 | connector 可执行文件路径 |
-| `HUB_HOOK_PATH` | 自动查找 | hub-hook 路径（传给 daemon 的 `-hook-path`） |
 | `AGENTHUB_OPENCODE_PATH` / `AGENTHUB_HERMES_PATH` | 本机默认 | connector 目标 CLI |
+
+> 托管派发的 Agent 现在统一走 ACP 适配器（不再注入 hub-hook）：`claude-agent-acp` / `codex-acp` 需在 PATH 上（`npm i -g @agentclientprotocol/claude-agent-acp` 或 `codex-acp`），缺失时任务派发直接失败并给出可操作错误。
 
 ## 已知边界
 

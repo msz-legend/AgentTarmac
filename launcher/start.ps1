@@ -30,7 +30,6 @@ if (-not (Test-Port $Port)) {
     '-addr', '127.0.0.1:8799',
     '-data', $Data,
     '-retention-days', '90',
-    '-hook-path', (Join-Path $Bin 'hub-hook.exe'),
     '-task-concurrency', '2'
   )
   try {

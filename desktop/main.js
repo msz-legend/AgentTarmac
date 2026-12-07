@@ -196,7 +196,6 @@ async function ensureDaemon(logger) {
   }
 
   const dataDir = resolveDataDir();
-  const hookBin = findBinary("HUB_HOOK_PATH", ["hub-hook.exe"]);
   // The shell owns this daemon, so it chooses the daemon token: connectors and
   // the console auto-login both need it. Passing -token also keeps the token
   // out of the OS keyring for this transient instance.
@@ -214,7 +213,6 @@ async function ensureDaemon(logger) {
     "-task-concurrency",
     "2",
   ];
-  if (hookBin) args.push("-hook-path", hookBin);
 
   logger("spawning daemon: " + bin + " (data: " + dataDir + ")");
   daemonProc = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });

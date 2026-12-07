@@ -108,7 +108,7 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | 替身 | 用途 |
 |---|---|
 | `fake-agent.mjs`（node 假 ACP agent） | 经连接器建会话、发 `session/request_permission`、完成回合 |
-| fake spawner（`SetSpawner`） | 任务队列 e2e：可控行为（成功/失败/挂起/JSONL 输出） |
+| fake spawner（`SetSpawner`） | 任务队列 e2e：可控行为（成功/失败/挂起；托管 kind 现在跑脚本化假 ACP 适配器） |
 | httptest webhook 接收器 | 飞书/企微收包断言（加签、字段、脱敏） |
 | 风险用例命令集 | 低危 `Read/Grep/Glob/LS/TodoRead/TodoWrite/NotebookRead`；中危 `cargo build`、文件写入；高危 `rm -rf`、`git push`、`curl -X POST`、任意命令 |
 | 规则用例集 | `Bash(cargo build)` 精确 / `Bash(cargo *)` glob / `Bash(cargo ?ild)` 单字符 / 裸 `Bash` |
@@ -257,13 +257,13 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | TC-F6-007 | 取消运行中任务 | P0 | 自动 | 慢任务运行中 cancel | 进程被 kill；终态 cancelled；事件 cancelled |
 | TC-F6-008 | 暂停阻塞派发 | P0 | 自动 | pause → 派发新任务 | 任务停留 queued 不 spawn；**运行中任务不受影响继续跑**（M2 验收项） |
 | TC-F6-009 | 恢复续跑 | P0 | 自动 | TC-F6-008 后 resume | 排队任务开始派发；`GET /api/tasks/queue` 状态正确（Paused()） |
-| TC-F6-010 | 无效参数拒绝 | P1 | 自动 | agent_kind="gemini"/cwd 空/prompt 空 | 400 带明确错误（v1 仅 claude_code\|codex 可驱动） |
-| TC-F6-011 | CC 无 hub-hook 拒绝 spawn | P1 | 脚本 | 不配 `-hook-path` 且旁无 hub-hook.exe → 派发 CC 任务 | 任务 failed，错误文案"需要 hub-hook"，**不静默降级为无审批运行** |
-| TC-F6-012 | managed CC 审批进同一收件箱 | P0 | 实机 | 真实/假 CC headless + settings 注入 → 触发工具调用 | 审批出现在**同一个**收件箱（与附加模式同管线）；放行后任务继续 |
-| TC-F6-013 | managed Codex 命令 | P1 | 自动 | 派发 codex 任务 | 命令为 `codex exec --json <prompt>`、Dir=cwd |
+| TC-F6-010 | 无效参数拒绝 | P1 | 自动 | agent_kind="gemini"/cwd 空/prompt 空 | 400 带明确错误（可驱动 kind：claude_code\|codex\|opencode\|hermes） |
+| TC-F6-011 | 适配器缺失拒绝派发 | P1 | 脚本 | PATH 上无 `claude-agent-acp`/`codex-acp` → 派发对应托管任务 | 入队即失败，错误文案"需要 ACP 适配器（… 不在 PATH）"，**不静默降级为无审批运行** |
+| TC-F6-012 | managed 审批进同一收件箱 | P0 | 实机 | 托管任务经 ACP 适配器触发工具调用（适配器权限模式发出 `session/request_permission`） | 权限判决走 permission decider 进**同一个**收件箱（与附加模式同管线）；放行后任务继续 |
+| TC-F6-013 | managed Codex 派发 | P1 | 自动 | 派发 codex 任务 | 命令为裸 `codex-acp`（无 CLI 提示词参数）、Dir=cwd、env 含 `INITIAL_AGENT_MODE=workspace-write`、无 AGENTHUB_TOKEN |
 | TC-F6-014 | 生命周期事件词汇 | P1 | 自动 | 全路径观察 | 事件 action ∈ {queued,started,finished,failed,cancelled}，信封 type="task" |
 | TC-F6-015 | spawn 失败会话回滚 | P2 | 自动 | spawner 报错 | 任务 failed；会话行 status=failed + last_error（看板不失真） |
-| TC-F6-016 | JSONL 大输出 | P2 | 自动 | fake agent 输出 >64KB 单行 | scanner 8MB 预算内不崩、正常映射 |
+| TC-F6-016 | ACP 大帧输出 | P2 | 自动 | fake ACP 适配器输出 >64KB 单行 | scanner 8MB 预算内不崩、正常映射 |
 | TC-F6-017 | 看板 UI 全操作 | P1 | 手工 | 任务视图 | 派发表单（Agent/工作目录/描述）→台账实时刷新（WS）→暂停/恢复→重试/取消按钮均有反馈 |
 
 ### 7.3 F7 会话复用与多会话并行（D14）
@@ -271,7 +271,7 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | ID | 用例 | 优先级 | 类型 | 前置 | 步骤 | 预期 |
 |---|---|---|---|---|---|---|
 | TC-F7-001 | 3 会话并行独立 | P0 | 实机 | 同一 agent 经连接器开 3 个 session，各触发 1 个 pending | 收件箱三张卡独立，各自会话字段正确；放行 A 不影响 B/C；sessions 表 3 行 running（PRD 验收句逐字） |
-| TC-F7-002 | 继续此会话-托管路 | P0 | 自动 | managed 会话 | `POST /api/sessions/{id}/continue` 带新任务 | 经命令总线送达 agent；会话回合+1 |
+| TC-F7-002 | 继续此会话-托管路 | P0 | 自动 | managed 会话 | `POST /api/sessions/{id}/continue` 带新任务 | 经 ACP pump `session/resume`（v1 agent 回退 `session/new`）送达 agent；会话回合+1 |
 | TC-F7-003 | 继续此会话-CC 原生恢复 | P0 | 脚本 | attached CC 会话（假 claude.cmd 可捕获 argv） | continue | 命令为 `claude --resume <id> --print --output-format stream-json --verbose <prompt>` 且 **cwd 正确携带**（CC 会话搜索依赖 cwd）；stream-json 行映射为 tool_call/tool_result/status 帧 |
 | TC-F7-004 | Codex 原生恢复 | P0 | 脚本 | attached codex 会话 | continue | 命令为 `codex exec resume <id> --json <prompt>` |
 | TC-F7-005 | --resume 显式 id 而非 --continue | P0 | 自动 | 检查 buildCommand | 命令含 `--resume <id>`；**不得**出现 `--continue`（CC --continue 会跳过 -p 会话，PRD D14 注记） |
@@ -438,7 +438,7 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | ID | 旅程（PRD 依据） | 步骤 | 通过标准 |
 |---|---|---|---|
 | E2E-01 | **附加模式全链路**（F1–F3） | 启动 hub → `agenthub-connect node fake-agent.mjs` → hub 下发 session/new+prompt → agent 发 request_permission（cargo build, medium）→ 控制台四选项放行（allow_session）→ 同类第二次自动放行 → 回合完成 | agent 收到正确 optionId；全程审计可查；导出档案完整（HANDOFF §2 实机冒烟回归） |
-| E2E-02 | **托管模式全链路**（F6 验收句逐字） | 控制台任务视图选 Agent → 派发 → 观察执行（WS）→ 收审批请求（managed CC hub-hook 注入）→ 放行 → 任务 finished | **全程不出 Hub**；任务与会话链接；生命周期事件齐全 |
+| E2E-02 | **托管模式全链路**（F6 验收句逐字） | 控制台任务视图选 Agent → 派发 → 观察执行（WS）→ 收审批请求（ACP 适配器 `session/request_permission`）→ 放行 → 任务 finished | **全程不出 Hub**；任务与会话链接；生命周期事件齐全 |
 | E2E-03 | **手机经中继放行高危**（D8+F5） | 部署 relay → hub `-relay` 出站 → 手机浏览器开 `{relay}/{hubID}/` → 触发高危 → 手机收 SW 推送 → 手机上完整命令+二次确认放行 | 放行生效、agent 继续执行；relay 磁盘零痕迹；token 双向校验通过 |
 | E2E-04 | **关标签页通知**（M1.5/F9 验收句） | 启用通知+订阅 SW → 关闭全部标签页 → 触发高危 | 系统通知弹出 ≤3s；点击可回到 Hub |
 | E2E-05 | **重启恢复**（REL） | 运行中：1 pending + 1 running 任务 + 1 always 规则 → kill -9 daemon → 重启 | pending 恢复可判；任务标 failed；规则仍生效；UI 重连正常 |
@@ -468,7 +468,7 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | `internal/tasks/tasks_test.go`（2） | 全生命周期+暂停阻塞 | TC-F6-001~009 |
 | `internal/relay/relay_test.go`（1） | 端到端+401 透传+离线 502 | TC-F5-002~004 |
 
-**缺口（需按 §7 补自动化/脚本）**：TC-F9-003/006/007（通知策略矩阵、410、静默期——部分在包内未系统化）、TC-F6-011（无 hook 拒绝 spawn）、TC-REL-002（孤儿回收已有 recoverOrphans 但无专项断言用例名）、TC-SEC-001 全端点遍历、TC-EV-001 信封字段断言脚本化、TC-PERF-003 环上限。
+**缺口（需按 §7 补自动化/脚本）**：TC-F9-003/006/007（通知策略矩阵、410、静默期——部分在包内未系统化）、TC-F6-011（适配器缺失拒绝派发——`resolveAgentBinary` 已有 Go 单测，脚本化断言见 qa_queue_e2e）、TC-REL-002（孤儿回收已有 recoverOrphans 但无专项断言用例名）、TC-SEC-001 全端点遍历、TC-EV-001 信封字段断言脚本化、TC-PERF-003 环上限。
 
 ---
 
@@ -479,7 +479,7 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | xterm.js 内嵌终端（M2 F8） | ⛔ 环境阻塞：CDN SSL 被拒，资产无法下载；后端 PTY 端点未写 | 有网环境补齐 xterm 资产 + 实现 PTY 端点后按 TC-F8 新增内嵌终端用例组 |
 | macOS 真机 | ⚠️ darwin provider 代码就绪 | 需真机执行 TC-COMP-004 |
 | **SW 推送（关标签页）实机** | ⛔ 产品决策改道：移动通知走企微 webhook（已实现，mock 验证）。实测华为浏览器 17.9.2.301（Android 10，非 GMS）对 `http://127.0.0.1` 不给 isSecureContext（设置页 Unsupported）且无 Web Push 服务——前提不成立 | GMS 设备 + 现代 Chrome/Firefox 可恢复（产品仍保留 SW 能力）；日常移动触达走企微/飞书外推 |
-| 真实 CC/Codex 全量联调 | 部分依赖外网/账号 | hub-hook 实链路已验证（install→低危秒放→中危阻塞判决 exit 0）；Codex PermissionRequest 全量回归需真实 Codex 环境补跑 |
+| 真实 CC/Codex 全量联调 | 部分依赖外网/账号 | attached-mode hub-hook 实链路已验证（install→低危秒放→中危阻塞判决 exit 0；托管派发已改走 ACP 适配器）；Codex PermissionRequest 全量回归需真实 Codex 环境补跑 |
 | `go test -race` | 环境无 CGO | 以 `-count=2` + 显式并发用例补偿 |
 
 **Android 实机已验证（2026-11-07，USB adb + `adb reverse` 隧道）**：控制台渲染、WS 实时、TC-UI-010 高危审批全流程（完整命令+复验框+审计 note）、TC-UI-006 三语、F4 假活标记、F8 三入口——详见 `qa/README.md`。手机rail 徽标在多 tab 残留时显示旧值（手机浏览器展示问题；PC 三处计数一致）。
@@ -510,7 +510,7 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | `qa/scripts/qa_envelope.py` | TC-EV-001/003 信封与词汇契约（500 事件全扫） | ✅ 落地，14/14 ×3 |
 | `qa/scripts/qa_recovery.py` | TC-REL-001/002/003 + E2E-05（独立 18801 daemon，kill -9） | ✅ 落地，10/10 ×3 |
 | `qa/scripts/qa_perf_gate.py` | TC-PERF-001/002/003 计时门 | ✅ 落地，26/26 ×3（p95=24ms） |
-| `qa/scripts/qa_queue_e2e.py` | TC-F6-001~013 + F7 shim 断言 | ✅ 落地，14/14 ×3 |
+| `qa/scripts/qa_queue_e2e.py` | TC-F6-001~013（ACP 适配器断言）+ F7 shim 断言 | ✅ 落地，14/14 ×3 |
 
 **R2 首轮（2026-11-07）合计：175 项 ×3 连跑 = 525 检查，0 FAIL。** 发现并修复缺陷 ENV-1（事件环 `agent.kind` 戳记不全，违反冻结 schema §6）——详见 `qa/README.md`。环境说明：Windows 回环阵发 RST 属测试装置噪声，脚本已含退避重试；剩余跳过项见 §10（macOS 无设备、xterm CDN 阻塞）。
 

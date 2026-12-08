@@ -28,6 +28,10 @@
   <a href="#常见问题"><b>常见问题</b></a>
 </p>
 
+<p align="center">
+  <a href="README.en.md">English</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a>
+</p>
+
 ---
 
 ## 为什么是 AgentHub？

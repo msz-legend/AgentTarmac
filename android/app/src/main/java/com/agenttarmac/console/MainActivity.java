@@ -77,10 +77,12 @@ public class MainActivity extends Activity {
         "(function(){" +
         "  var ov=document.getElementById('authOverlay');" +
         "  if(!ov||ov.classList.contains('hidden'))return 'already-in';" +
+        "  var err=document.getElementById('authError');" +
+        "  if(err&&err.textContent)return JSON.stringify({stop:true,err:err.textContent});" +
         "  var code=window.__AH_BOOTSTRAP__||'';" +
         "  if(!code)return 'no-code';" +
         "  var inp=document.getElementById('authCode');" +
-        "  if(inp&&!inp.value)inp.value=code;" +
+        "  if(inp)inp.value=code;" +
         "  var btn=document.getElementById('btnAuthSubmit');" +
         "  if(btn)btn.click();" +
         "  return 'submitted';" +
@@ -94,17 +96,23 @@ public class MainActivity extends Activity {
         "  return JSON.stringify({in:false,err:(err&&err.textContent)||''});" +
         "})()";
 
+    /** 同一个引导码只提交一次；提交后只复查，绝不再点提交（服务端 5 次失败锁 15 分钟）。 */
+    private boolean awaitingAuthResponse = false;
+
     /**
      * 页面加载完不一定马上弹登录层（要等 WS unauthorized），所以轮询尝试：
-     * 弹层出现 → 填码提交；提交后 2s 复查。只有「提交过且服务端报错」才清码。
+     * 弹层出现 → 填码提交；提交后 2s 复查。服务端报错（码已烧毁/被锁）即停并清码。
      */
     private void autoEnterLoop(final int attempt) {
         if (attempt > 20) { autoEntering = false; return; }
+        if (awaitingAuthResponse) { web.postDelayed(this::verifyEntered, 0); return; }
         String code = prefs.getString(KEY_CODE, "");
         web.evaluateJavascript("window.__AH_BOOTSTRAP__=" + quote(code) + ";" + TRY_ENTER_JS, value -> {
             String v = value == null ? "" : value;
             if (v.contains("already-in")) { autoEntering = false; return; }
+            if (v.contains("\"stop\"")) { authRejected(code, extractJsErr(v)); return; }
             if (v.contains("submitted")) {
+                awaitingAuthResponse = true;
                 web.postDelayed(this::verifyEntered, 2000);
                 return;
             }
@@ -116,23 +124,42 @@ public class MainActivity extends Activity {
     private void verifyEntered() {
         web.evaluateJavascript(RECHECK_JS, value -> {
             String v = value == null ? "" : value;
-            if (v.contains("\"in\":true")) { autoEntering = false; return; }
-            if (v.contains("err\":\"")) {
-                // 引导码一次性，已作废：清掉存码，弹框要新的。
-                prefs.edit().remove(KEY_CODE).apply();
-                askForCode("自动登录未成功：引导码已失效，请输入 daemon 新打印的一次性引导码");
-                autoEntering = false;
-                return;
-            }
-            // 还在等服务端响应：再查一轮。
-            web.postDelayed(() -> autoEnterLoop(0), 1500);
+            if (v.contains("\"in\":true")) { awaitingAuthResponse = false; autoEntering = false; return; }
+            String err = extractJsErr(v);
+            if (!err.isEmpty()) { awaitingAuthResponse = false; authRejected(prefs.getString(KEY_CODE, ""), err); return; }
+            if (++verifyPolls > 15) { awaitingAuthResponse = false; autoEntering = false; return; }
+            // 还在等服务端响应：只复查，不再提交。
+            web.postDelayed(this::verifyEntered, 2000);
         });
+    }
+
+    private int verifyPolls = 0;
+
+    /** 服务端拒绝了当前引导码：清掉存码，弹框要新的（同一码绝不重试）。 */
+    private void authRejected(String code, String err) {
+        if (code != null && !code.isEmpty()) prefs.edit().remove(KEY_CODE).apply();
+        awaitingAuthResponse = false;
+        autoEntering = false;
+        askForCode("自动登录未成功：" + (err.isEmpty() ? "引导码已失效" : err)
+                + "。请输入 daemon 新打印的一次性引导码");
+    }
+
+    /** 从 evaluateJavascript 返回的 JSON 字符串里抠出 err 字段文本（粗糙但够用）。 */
+    private static String extractJsErr(String v) {
+        if (v == null) return "";
+        v = v.replace("\\\"", "\""); // evaluateJavascript 返回的是 JSON 序列化值，先去掉引号转义
+        int k = v.indexOf("\"err\":\"");
+        if (k < 0) return "";
+        int s = k + 7, e = v.indexOf('"', s);
+        if (e < 0 || e <= s) return "";
+        return v.substring(s, e).replace("\\n", " ");
     }
 
     /** 页面加载完后启动自动进入流程。 */
     private void autoEnter() {
         if (autoEntering) return;
         autoEntering = true;
+        awaitingAuthResponse = false; // 新页面加载，上一轮的提交状态作废
         autoEnterLoop(0);
     }
 

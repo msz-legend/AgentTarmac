@@ -172,6 +172,13 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "relay: use /{hubID}/…", http.StatusNotFound)
 		return
 	}
+	// "/{hubID}" without a trailing slash has no rest part; browsers hit this
+	// when a user trims the URL. Redirect to the canonical entry instead of
+	// panicking on parts[1].
+	if len(parts) == 1 {
+		http.Redirect(w, r, "/"+parts[0]+"/", http.StatusMovedPermanently)
+		return
+	}
 	hubID, path := parts[0], "/"+parts[1]
 
 	s.mu.RLock()
@@ -235,6 +242,11 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		http.Error(w, "relay: hub timeout", http.StatusGatewayTimeout)
 	case <-r.Context().Done():
+		// Client gave up (navigation cancelled): drop the pending entry so a
+		// late hub response cannot leak the channel (codex review finding).
+		s.mu.Lock()
+		delete(s.wait, req.ID)
+		s.mu.Unlock()
 	}
 }
 

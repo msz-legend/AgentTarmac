@@ -387,10 +387,10 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
           </div>
         </div>
         <div class="board-grid">
-          <div class="tile"><span class="k" data-i18n="tile.agents">在线 Agent</span><span class="v" id="tileAgents">0</span><span class="n" id="tileAgentsN"></span></div>
+          <div class="tile"><span class="k" data-i18n="tile.agents">已接入 Agent 类型</span><span class="v" id="tileAgents">0</span><span class="n" id="tileAgentsN"></span></div>
           <div class="tile"><span class="k" data-i18n="tile.sessions">活跃会话</span><span class="v" id="tileSessions">0</span><span class="n" id="tileSessionsN"></span></div>
           <div class="tile alert"><span class="k" data-i18n="tile.pending">待放行</span><span class="v" id="tilePending">0</span><span class="n" data-i18n="tile.pendingN">需要你决策</span></div>
-          <div class="tile"><span class="k" data-i18n="tile.events">事件总数</span><span class="v" id="tileEvents">0</span><span class="n" data-i18n="tile.eventsN">含历史</span></div>
+          <div class="tile"><span class="k" data-i18n="tile.events">已载入事件</span><span class="v" id="tileEvents">0</span><span class="n" data-i18n="tile.eventsN">环形缓冲上限 2000 条，不含历史</span></div>
         </div>
 
         <div class="panel">
@@ -421,7 +421,7 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
           <div>
             <h1 data-i18n="desk.title">放行台</h1>
             <p class="sub" data-i18n="desk.sub">本机所有 Agent 的权限请求汇到一处。键盘 1–4 决策，全程不需要鼠标。</p>
-            <div class="kb-hint" data-i18n="desk.keys">快捷键仅在此页生效：↑/j 上一条、↓/k 下一条、1 放行一次、2 会话内放行、3 永久放行、4 拒绝。</div>
+            <div class="kb-hint" data-i18n="desk.keys">快捷键仅在此页生效：↑/k 上一条、↓/j 下一条、1 放行一次、2 会话内放行、3 永久放行、4 拒绝。</div>
           </div>
         </div>
         <div id="queue"></div>
@@ -1027,7 +1027,7 @@ const ROWS = [
 const KV = {
   en:{
     "nav.board":"Board","nav.desk":"Desk","nav.sessions":"Sessions","nav.tasks":"Tasks","nav.stream":"Stream","nav.rules":"Rules","nav.settings":"Settings","nav.terminal":"Terminal","brand.sub":"· Clearance",
-    "board.title":"Board overview","desk.title":"Clearance desk","sessions.title":"Sessions","stream.title":"Event stream","rules.title":"Allow rules","settings.title":"Settings",
+    "board.title":"Board overview","desk.title":"Clearance desk","desk.keys":"Keys work on this page only: ↑/k previous, ↓/j next, 1 allow once, 2 allow for session, 3 allow always, 4 deny.","sessions.title":"Sessions","stream.title":"Event stream","rules.title":"Allow rules","settings.title":"Settings",
     "panel.agents":"Agent roster","panel.pending":"Pending approvals","panel.recent":"Recent events","cont.title":"Continue this session",
     "board.sub":"Every agent on this machine — state, pending approvals and recent events on one screen.",
     "deny.cancel":"Cancel","deny.confirm":"Confirm rejection","deny.placeholder":"Reason (audit note)","deny.title":"Reject this request","deny.warn":"The tool call will not run after rejection. Your note goes into the audit trail.",
@@ -1040,7 +1040,7 @@ const KV = {
     "settings.sub":"Connection details and UI preferences for the local daemon.",
     "sl.connecting":"connecting…","stat.agents":"Agents","stat.daemon":"daemon","stat.pending":"Pending","stat.sessions":"Sessions",
     "stream.sub":"All agent events in time order; replayable within the daemon lifetime, durable audit in SQLite.",
-    "tile.agents":"Agents online","tile.events":"Events","tile.eventsN":"incl. history","tile.pending":"Pending","tile.pendingN":"awaiting your call","tile.sessions":"Active sessions",
+    "tile.agents":"Connected agent types","tile.events":"Loaded events","tile.eventsN":"ring buffer cap 2000, no history","tile.pending":"Pending","tile.pendingN":"awaiting your call","tile.sessions":"Active sessions",
     "tasks.title":"Tasks","tasks.sub":"Fully-managed dispatch: pick an agent → send the task → watch it run → approve → done, without leaving the Hub (D13).",
     "tasks.pause":"Pause dispatch","tasks.resume":"Resume dispatch","tasks.dispatch":"Dispatch a task","tasks.promptPh":"Describe the task…","tasks.send":"Dispatch →","tasks.pickDir":"Pick folder…","tasks.recent":"Recent…","tasks.ledger":"Task ledger",
     "task.queued":"Queued","task.running":"Running","task.finished":"Finished","task.failed":"Failed","task.cancelled":"Cancelled","task.refresh":"Refresh",
@@ -1074,7 +1074,7 @@ const KV = {
   ja:{
     "nav.board":"ボード","nav.desk":"デスク","nav.sessions":"セッション","nav.tasks":"タスク","nav.stream":"履歴","nav.rules":"ルール","nav.settings":"設定","brand.sub":"· クリアランス",
     "tasks.title":"タスク","tasks.sub":"完全管理のディスパッチ：Agent を選び → タスクを送り → 実行を観察 → 承認 → 完了。Hub から出ません（D13）。",
-    "board.title":"全体ステータス","desk.title":"承認デスク","sessions.title":"セッション","stream.title":"イベントストリーム","rules.title":"承認ルール","settings.title":"設定",
+    "board.title":"全体ステータス","desk.title":"承認デスク","desk.keys":"キーはこのページのみ有効：↑/k 前へ、↓/j 次へ、1 一回許可、2 セッション内許可、3 常に許可、4 拒否。","sessions.title":"セッション","stream.title":"イベントストリーム","rules.title":"承認ルール","settings.title":"設定",
     "panel.agents":"Agent 一覧","panel.pending":"承認待ちリクエスト","panel.recent":"最近のイベント","cont.title":"このセッションを続行",
     "board.sub":"このマシンの全 Agent の状態・承認待ち・最近のイベントを一枚で。",
     "deny.cancel":"キャンセル","deny.confirm":"却下を確認","deny.placeholder":"理由（監査メモ）","deny.title":"このリクエストを却下","deny.warn":"却下するとツール呼び出しは実行されません。メモは監査記録に残ります。",
@@ -1087,7 +1087,7 @@ const KV = {
     "settings.sub":"ローカル daemon の接続情報と UI 設定。",
     "sl.connecting":"接続中…","stat.agents":"Agent","stat.daemon":"daemon","stat.pending":"承認待ち","stat.sessions":"セッション",
     "stream.sub":"全 Agent のイベントを時系列で流します。daemon の生存中は遡れます。永続監査は SQLite。",
-    "tile.agents":"稼働 Agent","tile.events":"イベント数","tile.eventsN":"履歴込み","tile.pending":"承認待ち","tile.pendingN":"判定が必要","tile.sessions":"稼働セッション",
+    "tile.agents":"接続済みエージェント種別","tile.events":"読み込み済みイベント","tile.eventsN":"リングバッファ上限 2000 件・履歴は含まない","tile.pending":"承認待ち","tile.pendingN":"判定が必要","tile.sessions":"稼働セッション",
     "tasks.pause":"ディスパッチ停止","tasks.resume":"ディスパッチ再開","tasks.dispatch":"タスクをディスパッチ","tasks.promptPh":"タスクの説明…","tasks.send":"ディスパッチ →","tasks.pickDir":"フォルダーを選択…","tasks.recent":"最近…","tasks.ledger":"タスク台帳",
     "task.queued":"待機中","task.running":"実行中","task.finished":"完了","task.failed":"失敗","task.cancelled":"キャンセル","task.refresh":"更新",
     "stream.history":"履歴を読み込む","term.hint":"claude_code / codex セッションのみ対応。リストが空なら先にセッションをアタッチしてください。",
@@ -1686,11 +1686,14 @@ function renderTasks(){
   // raw values, and mapping first (queued→idle) made 排队中 match nothing.
   const rows = S.taskFilter === "all" ? S.tasks
     : S.tasks.filter(x => (x.state || "queued") === S.taskFilter);
-  if (!rows.length){
-    b.innerHTML = `<div class="empty">${esc(t(S.tasks.length ? "没有匹配的任务" : "暂无数据"))}</div>`;
-    return;
-  }
-  b.innerHTML = rows.map(taskRowHTML).join("");
+  // P2-9 ③: html-cache guard — unchanged content is never rebuilt, so the
+  // row-flash animation survives unrelated WS traffic.
+  const html = !rows.length
+    ? `<div class="empty">${esc(t(S.tasks.length ? "没有匹配的任务" : "暂无数据"))}</div>`
+    : rows.map(taskRowHTML).join("");
+  if (b.__lastHtml === html) return;
+  b.__lastHtml = html;
+  b.innerHTML = html;
 }
 
 function taskRowHTML(task){
@@ -1765,11 +1768,23 @@ function updateRosterSeg(){
 function renderQueue(){
   const box = $("#queue");
   const list = [...S.pending.values()];
-  if (!list.length){
-    box.innerHTML = `<div class="empty">${esc(t("放行队列已清空 · 新请求会即时出现在这里"))}</div>`;
-    return;
+  const html = !list.length
+    ? `<div class="empty">${esc(t("放行队列已清空 · 新请求会即时出现在这里"))}</div>`
+    : list.map(r => stripHTML(r)).join("");
+  // P2-9 ②③: rebuild only on real change; keep focus, caret and scroll so
+  // rapid j/k navigation and typing never lose their place.
+  if (box.__lastHtml === html){ updateHash(); return; }
+  const active = document.activeElement;
+  const activeId = (active && box.contains(active) && active.dataset && active.dataset.id) || "";
+  const scroll = box.scrollTop;
+  box.innerHTML = html;
+  box.__lastHtml = html;
+  box.scrollTop = scroll;
+  if (activeId){
+    const el = box.querySelector(`[data-id="${CSS.escape(activeId)}"]`);
+    if (el){ try { el.focus({preventScroll:true}); } catch(e){} }
   }
-  box.innerHTML = list.map(r => stripHTML(r)).join("");
+  updateHash();
 }
 
 function stripHTML(r){
@@ -1905,8 +1920,8 @@ function sessionPill(s){
 }
 function renderSessions(){
   const b = $("#sessionBody");
-  if (!S.sessions.length){ b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`; return; }
-  b.innerHTML = S.sessions.map(s => {
+  if (!S.sessions.length){ b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`; b.__lastHtml = ""; return; }
+  const html = S.sessions.map(s => {
     // P1-6: buttons follow the SERVER's capabilities (GET /api/sessions →
     // capabilities:{continue,fork,terminal,reason}); fork copies render none
     // of the three actions and the reason sits on hover. Local dead/managed
@@ -1938,6 +1953,20 @@ function renderSessions(){
     </div>
     ${open ? sessionDetailHTML(s) : ""}`;
   }).join("");
+  // P2-9 ②: only replace DOM when the markup actually changed — an expanded
+  // session with tool-call fetches in flight must not collapse or lose focus.
+  if (b.__lastHtml !== html){
+    const active = document.activeElement;
+    const activeId = (active && b.contains(active) && active.dataset && active.dataset.id) || "";
+    const scroll = b.scrollTop;
+    b.innerHTML = html;
+    b.__lastHtml = html;
+    b.scrollTop = scroll;
+    if (activeId){
+      const el = b.querySelector(`[data-id="${CSS.escape(activeId)}"]`);
+      if (el){ try { el.focus({preventScroll:true}); } catch(e){} }
+    }
+  }
 }
 
 // mdRender renders a conservative Markdown subset for agent utterances
@@ -2659,7 +2688,16 @@ function openDeny(id){
 }
 function closeDeny(){ $("#denyModal").classList.add("hidden"); S.denyFor = null; }
 
+// P2-9 ①: the current view (and, where it matters, the selected object)
+// lives in location.hash so F5 restores the operator's context.
+function updateHash(){
+  let h = "#" + (S.view || "board");
+  if (S.view === "desk" && S.selected) h += "/" + S.selected;
+  if (S.view === "sessions" && S.openSession) h += "/" + S.openSession;
+  try { history.replaceState(null, "", h); } catch(e){}
+}
 function setView(v){
+  S.view = v;
   $$(".view").forEach(el => el.classList.add("hidden"));
   const el = $("#view-" + v);
   if (el) el.classList.remove("hidden");
@@ -2667,6 +2705,28 @@ function setView(v){
   if (v === "tasks") refreshTasks();
   if (v === "sessions") refreshSessions();
   if (v === "rules") { refreshRules(); refreshApprovalMemory(); refreshApprovals(); }
+  updateHash();
+}
+// restoreFromHash runs once after initialLoad (P2-9 acceptance #1).
+function restoreFromHash(){
+  const h = decodeURIComponent(location.hash || "").replace(/^#/, "");
+  if (!h) return;
+  const slash = h.indexOf("/");
+  const v = slash < 0 ? h : h.slice(0, slash);
+  const id = slash < 0 ? "" : h.slice(slash + 1);
+  if (v === "sessions" && id){
+    S.openSession = id;
+    fetchToolCalls(id).then(renderSessions);
+    fetchSessionEvents(id).then(renderSessions);
+    setView("sessions");
+    return;
+  }
+  if (v === "desk" && id){
+    setView("desk");
+    if (S.pending && S.pending.has(id)){ S.selected = id; renderQueue(); }
+    return;
+  }
+  if ($("#view-" + v)) setView(v);
 }
 function toast(msg){
   const wrap = $("#toasts");
@@ -2804,6 +2864,7 @@ document.addEventListener("click", e => {
       fetchSessionEvents(id).then(renderSessions);    // 回话 bubbles (2026-11-14)
     }
     renderSessions();
+    updateHash();
   }
   if (a === "openSession"){
     // 放行条 → 会话视图跳转入口 (PRD F8: 三处入口之一)
@@ -3209,14 +3270,22 @@ document.addEventListener("keydown", e => {
     if (!ids.length) return;
     const i = ids.indexOf(S.selected);
     S.selected = ids[Math.min(ids.length-1, i+1)];
-    renderQueue(); e.preventDefault();
+    renderQueue();
+    // P2-9 ②: focus follows the selection so the next j/k and 1-4 keys keep
+    // working and screen readers announce the move.
+    const el = $("#queue .strip.sel");
+    if (el){ try { el.focus({preventScroll:true}); } catch(e){} }
+    e.preventDefault();
   }
   if (k === "k" || k === "ArrowUp"){
     const ids = [...S.pending.keys()];
     if (!ids.length) return;
     const i = ids.indexOf(S.selected);
     S.selected = ids[Math.max(0, i-1)];
-    renderQueue(); e.preventDefault();
+    renderQueue();
+    const el = $("#queue .strip.sel");
+    if (el){ try { el.focus({preventScroll:true}); } catch(e){} }
+    e.preventDefault();
   }
 });
 
@@ -3299,6 +3368,9 @@ async function initialLoad(){
   loadNotifyStatus(); // fire-and-forget; must never break the first paint
 
   /* ---------- terminal (local xterm.js + FitAddon + ConPTY + WS) ---------- */
+  // P2-9 ①: restore the operator's view from location.hash once, after all
+  // data is loaded — F5 on #sessions/<id> must land back on that context.
+  restoreFromHash();
   // One-time UI wiring. A session-expiry re-login must not create a second
   // Terminal in the same container or re-register the toolbar listeners.
   if (S.termInit) return;
@@ -3406,7 +3478,9 @@ if (TOKEN) {
   showAuth();
 }
 // 假活检测需要时钟推进：每 30s 重算状态丸（PRD F4）。
-setInterval(() => { if (TOKEN && S.sessions.length) renderAll(); }, 30000);
+// P2-9 ③: only the time-dependent regions re-render — a full renderAll here
+// used to wipe focus, open session details and row-flash animations.
+setInterval(() => { if (TOKEN && S.sessions.length){ renderSessions(); renderCounts(); } }, 30000);
 </script>
 </body>
 </html>

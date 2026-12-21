@@ -550,7 +550,37 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+	views := make([]map[string]any, 0, len(sessions))
+	for _, sess := range sessions {
+		views = append(views, sessionWithCapabilities(sess))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": views})
+}
+
+// sessionWithCapabilities attaches P1-6 action capabilities to a session row
+// so the console renders only buttons that will succeed, with the disable
+// reason on hover. Fork copies have no connected agent — none of the three
+// session actions apply to them.
+func sessionWithCapabilities(sess *acpclient.Session) map[string]any {
+	raw, _ := json.Marshal(sess)
+	var view map[string]any
+	_ = json.Unmarshal(raw, &view)
+	caps := map[string]any{"continue": true, "fork": true, "terminal": true, "reason": ""}
+	if sess.Origin == "fork" {
+		caps = map[string]any{"continue": false, "fork": false, "terminal": false,
+			"reason": "分叉副本没有接入的 agent，无法继续、再分叉或打开终端"}
+	} else {
+		if _, ok := nativeResumeCommand(sess.AgentKind, ""); !ok {
+			caps["terminal"] = false
+			caps["reason"] = "该 Agent 类型无原生交互式恢复命令"
+		}
+		if why, bad := terminalUnavailable(sess); bad {
+			caps["terminal"] = false
+			caps["reason"] = why
+		}
+	}
+	view["capabilities"] = caps
+	return view
 }
 
 func (s *Server) handleToolCalls(w http.ResponseWriter, r *http.Request) {

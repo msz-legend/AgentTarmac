@@ -465,7 +465,11 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
             <span class="sdesc" id="termSupportHint" data-i18n="term.hint">仅 claude_code / codex 会话可用；未列出会话时请先在会话页附着。</span>
             <button class="btn linkbtn" id="btnTermClear" data-i18n="term.clear">清屏</button>
             <button class="btn primary" id="btnTermFocus" data-i18n="term.focus">聚焦终端</button>
+            <!-- P1-6: failure is a state with a next step, not a toast. -->
+            <button class="btn hidden" id="btnTermRetry">重试</button>
+            <button class="btn linkbtn" id="btnTermBack" data-i18n="term.back">返回会话</button>
             <span id="termStatus" style="margin-left:auto;font-size:12px;color:var(--muted)" data-no-i18n>断开</span>
+            <span id="termReason" class="sdesc" style="color:var(--red)" data-no-i18n></span>
           </div>
           <div id="termContainer" style="height:calc(100vh - 144px);background:#000;border:1px solid var(--line);margin:0"></div>
           <div class="panel hidden" id="termForm">
@@ -890,15 +894,15 @@ const ROWS = [
 ["推送通知（Service Worker）","Push notifications (Service Worker)","プッシュ通知（Service Worker）"],
 ["关闭所有 Hub 标签页后仍可收到高危审批与失败提醒","High-risk approvals and failures reach you even with every Hub tab closed","Hub のタブを全て閉じても高リスク承認と失敗が届きます"],
 ["分叉继续","Fork & continue","フォークして継続"],
-["在系统终端打开","Open in system terminal","システムターミナルで開く"],
-    ["托管会话不可直接 resume","Managed session cannot resume directly","管理セッションは直接再開できません"],
-    ["托管会话无法直接 resume（Hub 合成 ID，agent 不认识）；可用「继续此会话」重新派发","Managed sessions cannot resume directly (the Hub-synthesized ID means nothing to the agent); use Continue to re-dispatch","管理セッションは直接再開できません（Hub 生成 ID は agent が認識しません）。「続行」で再ディスパッチしてください"],
+["打开内嵌终端","Open embedded terminal","埋め込みターミナルを開く"],
+["内嵌终端不可用","Embedded terminal unavailable","埋め込みターミナルは利用不可"],
+["已断开 · 重试","Disconnected · retry","切断 · 再試行"],
+["返回会话","Back to sessions","セッションへ戻る"],
     ["终端连接失败","Terminal connection failed","ターミナル接続に失敗しました"],
 ["查看会话","View session","セッションを表示"],
 ["疑似失联","stale (no heartbeat)","応答なし（疑い）"],
 ["会话详情","Session details","セッション詳細"],
 ["以当前会话为父创建新会话（默认不 fork，此为显式操作）","Create a child session from this one (no fork by default — this is explicit)","このセッションを親にする（既定はフォークなしの明示操作）"],
-["已在系统终端打开","Terminal launched","ターミナルを起動しました"],
 ["已创建分叉会话","Forked session created","フォークセッションを作成しました"],
 ["该 Agent 类型无原生恢复命令，请在 Hub 内查看","This agent kind has no native resume command — view it in the Hub","この Agent にはネイティブ復帰コマンドがありません — Hub で表示してください"],
 ["任务","Tasks","タスク"],
@@ -1868,18 +1872,22 @@ function renderSessions(){
   const b = $("#sessionBody");
   if (!S.sessions.length){ b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`; return; }
   b.innerHTML = S.sessions.map(s => {
-    // Continue rides the Hub→agent command bus (needs a connector); fork is
-    // the explicit secondary action (PRD D14/Q-F5); the terminal button only
-    // shows for kinds with a native interactive resume (PRD F8/D15).
-    const canTerm = s.kind === "claude_code" || s.kind === "codex";
+    // P1-6: buttons follow the SERVER's capabilities (GET /api/sessions →
+    // capabilities:{continue,fork,terminal,reason}); fork copies render none
+    // of the three actions and the reason sits on hover. Local dead/managed
+    // refinements still narrow what the server allows.
+    const caps = s.caps || {};
+    const capTermKind = s.kind === "claude_code" || s.kind === "codex";
     // C-4: managed sessions WITH a captured agent session id are resumable
     // (native resume targets agentSessionId); only legacy rows (no id) stay hint-only.
     const managedTask = String(s.id||"").startsWith("task-") && !s.agentSessionId;
     // A stale (疑似失联) session has no live agent to resume; managed sessions
     // without an agent session id have nothing native to resume either.
     const dead = effectiveState(s) === "dead";
-    const canContinue = !dead && !managedTask;
-    const canFork = !dead;
+    const canContinue = caps.continue !== false && !dead && !managedTask;
+    const canFork = caps.fork !== false && !dead;
+    const canTerm = caps.terminal !== false && capTermKind && !managedTask && !dead;
+    const why = caps.reason || t("该操作当前不可用");
     const open = S.openSession === s.id;
     return `
     <div class="row" data-action="toggleSession" data-id="${esc(s.id)}" style="cursor:pointer">
@@ -1888,10 +1896,10 @@ function renderSessions(){
         <div class="t2">${esc(label(s.kind))} · ${esc(s.cwd||"")} · ${t("会话")}${" "}${s.turns != null ? s.turns : "—"}</div>
       </div>
       ${sessionPill(s)}
-      <button class="btn" data-action="sessionContinue" data-id="${esc(s.id)}" ${canContinue ? "" : "disabled"} title="${esc(canContinue ? t("继续此会话") : dead ? t("疑似失联会话不可继续") : t("托管会话不可直接继续"))}">${esc(t("继续此会话"))}</button>
-      <button class="btn" data-action="sessionFork" data-id="${esc(s.id)}" ${canFork ? "" : "disabled"} title="${esc(canFork ? t("以当前会话为父创建新会话（默认不 fork，此为显式操作）") : t("疑似失联会话不可继续"))}">${esc(t("分叉继续"))}</button>
-      ${canTerm && !managedTask && !dead ? `<button class="btn" data-action="sessionTerminal" data-id="${esc(s.id)}">${esc(t("在系统终端打开"))}</button>`
-        : (canTerm ? `<span class="t2" title="${esc(t("托管会话无法直接 resume（Hub 合成 ID，agent 不认识）；可用「继续此会话」重新派发"))}">${esc(t("托管会话不可直接 resume"))}</span>` : "")}
+      <button class="btn" data-action="sessionContinue" data-id="${esc(s.id)}" ${canContinue ? "" : "disabled"} title="${esc(canContinue ? t("继续此会话") : why)}">${esc(t("继续此会话"))}</button>
+      <button class="btn" data-action="sessionFork" data-id="${esc(s.id)}" ${canFork ? "" : "disabled"} title="${esc(canFork ? t("以当前会话为父创建新会话（默认不 fork，此为显式操作）") : why)}">${esc(t("分叉继续"))}</button>
+      ${canTerm ? `<button class="btn" data-action="sessionTerminal" data-id="${esc(s.id)}">${esc(t("打开内嵌终端"))}</button>`
+        : (capTermKind && !dead ? `<span class="t2" title="${esc(why)}">${esc(t("内嵌终端不可用"))}</span>` : "")}
     </div>
     ${open ? sessionDetailHTML(s) : ""}`;
   }).join("");
@@ -2076,6 +2084,7 @@ async function refreshSessions(){
       title: s.title || "", origin: s.origin || "managed", parent: s.parentSessionId || "",
       tokensIn: s.inputTokens || 0, tokensOut: s.outputTokens || 0,
       answer: s.answer || "", agentSessionId: s.agentSessionId || "",
+      caps: s.capabilities || null, // P1-6 server-side action capabilities
       last: (s.updatedAt || 0) * 1000, created: (s.createdAt || 0) * 1000
     }));
     renderAll();
@@ -3110,6 +3119,18 @@ async function initialLoad(){
     });
   }
 
+  // P1-6 terminal state machine: 连接中… → (ready frame) 已连接 →
+  // 已断开 · 重试. Server errors arrive as {"type":"error","reason"} frames
+  // after upgrade and are displayed verbatim next to a 重试 button.
+  let termLastSessionId = null;
+  function setTermUI(status, color, opts){
+    opts = opts || {};
+    termStatus.textContent = status;
+    termStatus.style.color = color;
+    const retry = $("#btnTermRetry"), reason = $("#termReason");
+    if (retry) retry.classList.toggle("hidden", !opts.retry);
+    if (reason) reason.textContent = opts.reason || "";
+  }
   function openTerminal(sessionId){
     if (!term){
       toast(t("终端组件未加载"));
@@ -3117,32 +3138,49 @@ async function initialLoad(){
     }
     if (termWs && termWs.readyState === WebSocket.OPEN) termWs.close();
     termSessionId = sessionId;
+    termLastSessionId = sessionId;
     termSessionEl.textContent = sessionId;
-    termStatus.textContent = t("已连接");
-    termStatus.style.color = "var(--green)";
     term.clear();
+    termAttach = false;
+    setTermUI(t("连接中…"), "var(--amber)");
     setView("terminal");
     if (fitAddon){ try { fitAddon.fit(); } catch (_) {} }
     const base = (BOOT.addr || ("ws://" + location.host + "/ws")).replace(/^http/,"ws").replace(/\/ws$/,"");
     const wsUrl = base + "/api/sessions/" + encodeURIComponent(sessionId) + "/terminal-ws?token=" + encodeURIComponent(TOKEN);
     termWs = new WebSocket(wsUrl);
     termWs.binaryType = "arraybuffer";
-    termWs.onopen = () => { termAttach = true; termStatus.textContent = t("已连接"); termStatus.style.color = "var(--green)"; term.focus(); };
+    termWs.onopen = () => { /* real state arrives with the ready/error frame */ };
     termWs.onmessage = ev => {
+      // P1-6 protocol frames are small JSON text; everything else is PTY bytes.
+      if (typeof ev.data === "string" && ev.data.startsWith(`{"type":`)){
+        try {
+          const frame = JSON.parse(ev.data);
+          if (frame.type === "ready"){
+            termAttach = true;
+            setTermUI(t("已连接"), "var(--green)");
+            term.focus();
+          } else if (frame.type === "error"){
+            setTermUI(t("已断开 · 重试"), "var(--red)", {retry:true, reason: frame.reason || t("终端连接失败")});
+          }
+          return;
+        } catch(e){ /* fall through: treat as PTY output */ }
+      }
       let data;
       if (ev.data instanceof ArrayBuffer) data = new Uint8Array(ev.data);
       else if (typeof ev.data === "string") data = new TextEncoder().encode(ev.data);
       else return;
       term.write(new TextDecoder().decode(data));
     };
-    termWs.onerror = () => { termStatus.textContent = t("已断开"); termStatus.style.color = "var(--red)"; };
+    termWs.onerror = () => {};
     termWs.onclose = () => {
-      const neverOpened = !termAttach;
+      const failed = !termAttach;
       termAttach = false; termWs = null;
-      termStatus.textContent = t("已断开"); termStatus.style.color = "var(--muted)";
-      if (neverOpened) toast(t("终端连接失败")); // e.g. server-side honest 409 (R3-F1)
+      if (failed) setTermUI(t("已断开 · 重试"), "var(--red)", {retry:true, reason: t("终端连接失败")});
+      else setTermUI(t("已断开 · 重试"), "var(--muted)", {retry:true});
     };
   }
+  $("#btnTermRetry")?.addEventListener("click", () => { if (termLastSessionId) openTerminal(termLastSessionId); });
+  $("#btnTermBack")?.addEventListener("click", () => setView("sessions"));
 
   document.getElementById('btnTermClear').addEventListener('click', () => { if (term) term.clear(); });
   document.getElementById('btnTermFocus').addEventListener('click', () => { if (term) term.focus(); });

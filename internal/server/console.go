@@ -447,38 +447,10 @@ func (s *Server) handleSessionTerminalWS(w http.ResponseWriter, r *http.Request)
 		writeBridgeError(w, err)
 		return
 	}
-	if why, bad := terminalUnavailable(sess); bad {
-		writeError(w, http.StatusConflict, why)
-		return
-	}
-	// R8: native resume targets the agent's own session id.
-	resumeID := sess.AgentSessionID
-	if resumeID == "" {
-		resumeID = sess.ID
-	}
-	cmd, ok := nativeResumeCommand(sess.AgentKind, resumeID)
-	if !ok {
-		writeError(w, http.StatusConflict, "该 Agent 类型无内嵌交互式终端，请使用系统终端（PRD F8）")
-		return
-	}
-	// conpty.Start needs a real executable; claude/codex live as *.ps1 wrappers
-	// in the npm bin dir, so run via powershell on Windows.
-	ptyCmd := `powershell.exe -NoProfile -Command "` + cmd + `"`
-	ptySess, err := pty.NewSession(r.Context(), ptyCmd, 120, 30)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.ptyMu.Lock()
-	s.ptySessions[id] = ptySess
-	s.ptyMu.Unlock()
-	defer func() {
-		s.ptyMu.Lock()
-		delete(s.ptySessions, id)
-		s.ptyMu.Unlock()
-		_ = ptySess.Close()
-	}()
-
+	// P1-6: upgrade FIRST, then speak a structured protocol. Failures that
+	// used to pre-empt the handshake (409/500 → browser saw 1006 with no
+	// reason) now arrive as a {type:"error",reason} frame the UI can show
+	// next to a 重试 button.
 	upgrader := websocket.Upgrader{
 		ReadBufferSize:  4 * 1024,
 		WriteBufferSize: 4 * 1024,
@@ -497,6 +469,41 @@ func (s *Server) handleSessionTerminalWS(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer conn.Close()
+	sendFrame := func(kind, reason string) {
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"`+kind+`","reason":`+strconv.Quote(reason)+`}`))
+	}
+	if why, bad := terminalUnavailable(sess); bad {
+		sendFrame("error", why)
+		return
+	}
+	// R8: native resume targets the agent's own session id.
+	resumeID := sess.AgentSessionID
+	if resumeID == "" {
+		resumeID = sess.ID
+	}
+	cmd, ok := nativeResumeCommand(sess.AgentKind, resumeID)
+	if !ok {
+		sendFrame("error", "该 Agent 类型无内嵌交互式终端，请使用系统终端（PRD F8）")
+		return
+	}
+	// conpty.Start needs a real executable; claude/codex live as *.ps1 wrappers
+	// in the npm bin dir, so run via powershell on Windows.
+	ptyCmd := `powershell.exe -NoProfile -Command "` + cmd + `"`
+	ptySess, err := pty.NewSession(r.Context(), ptyCmd, 120, 30)
+	if err != nil {
+		sendFrame("error", "终端进程启动失败: "+err.Error())
+		return
+	}
+	sendFrame("ready", "")
+	s.ptyMu.Lock()
+	s.ptySessions[id] = ptySess
+	s.ptyMu.Unlock()
+	defer func() {
+		s.ptyMu.Lock()
+		delete(s.ptySessions, id)
+		s.ptyMu.Unlock()
+		_ = ptySess.Close()
+	}()
 
 	writeToWS := func(b []byte) error {
 		return conn.WriteMessage(websocket.BinaryMessage, b)

@@ -254,6 +254,10 @@ func TestDaemonE2EPermissionFlow(t *testing.T) {
 	if s0["status"] != acpclient.StatusCompleted || s0["isTerminal"] != true {
 		t.Fatalf("final session state: %v", s0)
 	}
+	// P1-6: every session row carries action capabilities.
+	if _, ok := s0["capabilities"].(map[string]any); !ok {
+		t.Fatalf("session row missing capabilities: %v", s0)
+	}
 
 	// 9. The WS listener must have seen frame.in / frame.out /
 	// permission.resolved events.

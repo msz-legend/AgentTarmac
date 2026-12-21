@@ -345,11 +345,17 @@ func (s *Store) InsertPermissionRequest(ctx context.Context, pr *PermissionReque
 		pr.CreatedAt = now
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO permission_requests
-		(request_uid, session_id, tool_call_id, tool_name, risk, command_pattern, reason, outcome, option_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(request_uid, session_id, tool_call_id, tool_name, risk, command_pattern, reason, outcome, option_id, created_at,
+			command, main_arg, options_json, question, task_prompt, recent_messages_json, session_title, session_cwd)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		pr.RequestUID, pr.SessionID, nullIfZero(pr.ToolCallID), nullIfEmpty(pr.ToolName),
 		nullIfEmpty(pr.Risk), nullIfEmpty(pr.CommandPattern), nullIfEmpty(pr.Reason),
-		OutcomePending, nullIfEmpty(pr.OptionID), pr.CreatedAt)
+		OutcomePending, nullIfEmpty(pr.OptionID), pr.CreatedAt,
+		// Context columns are NOT NULL DEFAULT '' — bind raw strings so an
+		// empty context stores '' instead of tripping the NOT NULL constraint.
+		pr.Command, pr.MainArg, pr.OptionsJSON,
+		pr.Question, pr.TaskPrompt, pr.RecentMessagesJSON,
+		pr.SessionTitle, pr.SessionCwd)
 	if err != nil {
 		return wrapErr("insert permission request", err)
 	}
@@ -390,7 +396,8 @@ func (s *Store) ResolvePermissionRequest(ctx context.Context, id int64, outcome,
 // GetPermissionRequest fetches one request by its row id.
 func (s *Store) GetPermissionRequest(ctx context.Context, id int64) (*PermissionRequest, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, request_uid, session_id, tool_call_id, tool_name, risk,
-		command_pattern, reason, outcome, option_id, created_at, decided_at
+		command_pattern, reason, outcome, option_id, created_at, decided_at,
+		command, main_arg, options_json, question, task_prompt, recent_messages_json, session_title, session_cwd
 		FROM permission_requests WHERE id = ?`, id)
 	pr, err := scanPermissionRequest(row)
 	if err != nil {
@@ -402,7 +409,8 @@ func (s *Store) GetPermissionRequest(ctx context.Context, id int64) (*Permission
 // GetPermissionRequestByUID fetches one request by its public request id.
 func (s *Store) GetPermissionRequestByUID(ctx context.Context, uid string) (*PermissionRequest, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, request_uid, session_id, tool_call_id, tool_name, risk,
-		command_pattern, reason, outcome, option_id, created_at, decided_at
+		command_pattern, reason, outcome, option_id, created_at, decided_at,
+		command, main_arg, options_json, question, task_prompt, recent_messages_json, session_title, session_cwd
 		FROM permission_requests WHERE request_uid = ?`, uid)
 	pr, err := scanPermissionRequest(row)
 	if err != nil {
@@ -415,7 +423,9 @@ func (s *Store) GetPermissionRequestByUID(ctx context.Context, uid string) (*Per
 // newest first.
 func (s *Store) ListPermissionRequests(ctx context.Context, outcome string) ([]*PermissionRequest, error) {
 	q := `SELECT id, request_uid, session_id, tool_call_id, tool_name, risk, command_pattern, reason,
-		outcome, option_id, created_at, decided_at FROM permission_requests`
+		outcome, option_id, created_at, decided_at,
+		command, main_arg, options_json, question, task_prompt, recent_messages_json, session_title, session_cwd
+		FROM permission_requests`
 	args := []any{}
 	if outcome != "" {
 		q += ` WHERE outcome = ?`
@@ -443,14 +453,19 @@ func scanPermissionRequest(row interface{ Scan(...any) error }) (*PermissionRequ
 	var toolCallID sql.NullInt64
 	var toolName, risk, pattern, reason, optionID sql.NullString
 	var decidedAt sql.NullInt64
+	var command, mainArg, optionsJSON, question, taskPrompt, recentMessagesJSON, sessionTitle, sessionCwd sql.NullString
 	err := row.Scan(&pr.ID, &pr.RequestUID, &pr.SessionID, &toolCallID, &toolName, &risk, &pattern,
-		&reason, &pr.Outcome, &optionID, &pr.CreatedAt, &decidedAt)
+		&reason, &pr.Outcome, &optionID, &pr.CreatedAt, &decidedAt,
+		&command, &mainArg, &optionsJSON, &question, &taskPrompt, &recentMessagesJSON, &sessionTitle, &sessionCwd)
 	if err != nil {
 		return nil, err
 	}
 	pr.ToolCallID, pr.ToolName, pr.Risk = toolCallID.Int64, toolName.String, risk.String
 	pr.CommandPattern, pr.Reason, pr.OptionID = pattern.String, reason.String, optionID.String
 	pr.DecidedAt = decidedAt.Int64
+	pr.Command, pr.MainArg, pr.OptionsJSON = command.String, mainArg.String, optionsJSON.String
+	pr.Question, pr.TaskPrompt, pr.RecentMessagesJSON = question.String, taskPrompt.String, recentMessagesJSON.String
+	pr.SessionTitle, pr.SessionCwd = sessionTitle.String, sessionCwd.String
 	return &pr, nil
 }
 

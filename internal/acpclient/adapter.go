@@ -837,6 +837,10 @@ func (a *BaseAdapter) raisePermissionLocked(ctx context.Context, state *sessionS
 	if err != nil {
 		return "", err
 	}
+	mainArgument := mainArg(tc.ToolName, json.RawMessage(tc.RawInput))
+	options := PermissionOptions(risk)
+	optsJSON, _ := json.Marshal(options)
+	ctxInfo := a.store.PermissionContext(ctx, state.sess.ID)
 	pr := &PermissionRequest{
 		RequestUID:     uid,
 		SessionID:      state.sess.ID,
@@ -845,6 +849,14 @@ func (a *BaseAdapter) raisePermissionLocked(ctx context.Context, state *sessionS
 		Risk:           string(risk),
 		CommandPattern: pattern,
 		Reason:         reason,
+		Command:        mainArgument,
+		MainArg:        mainArgument,
+		OptionsJSON:    string(optsJSON),
+		Question:       ctxString(ctxInfo, "question"),
+		TaskPrompt:     ctxString(ctxInfo, "task_prompt"),
+		RecentMessagesJSON: ctxJSON(ctxInfo["recent_messages"]),
+		SessionTitle:   ctxString(ctxInfo, "session_title"),
+		SessionCwd:     ctxString(ctxInfo, "session_cwd"),
 	}
 	if err := a.store.InsertPermissionRequest(ctx, pr); err != nil {
 		return "", err
@@ -857,7 +869,7 @@ func (a *BaseAdapter) raisePermissionLocked(ctx context.Context, state *sessionS
 		ToolCallAgentID: tc.AgentToolCallID,
 		ToolName:        tc.ToolName,
 		Pattern:         pattern,
-		MainArg:         mainArg(tc.ToolName, json.RawMessage(tc.RawInput)),
+		MainArg:         mainArgument,
 		Risk:            risk,
 		CreatedAt:       time.Now(),
 	}
@@ -870,9 +882,9 @@ func (a *BaseAdapter) raisePermissionLocked(ctx context.Context, state *sessionS
 		"kind":           tc.ToolKind,
 		"risk":           string(risk),
 		"commandPattern": pattern,
-		"mainArg":        mainArg(tc.ToolName, json.RawMessage(tc.RawInput)),
+		"mainArg":        mainArgument,
 		"reason":         reason,
-		"options":        PermissionOptions(risk),
+		"options":        options,
 	})
 	return uid, nil
 }
@@ -998,6 +1010,9 @@ func (a *BaseAdapter) raiseAgentPermissionLocked(ctx context.Context, state *ses
 	if err != nil {
 		return "", err
 	}
+	mainArgument := mainArg(tc.ToolName, json.RawMessage(tc.RawInput))
+	optsJSON, _ := json.Marshal(options)
+	ctxInfo := a.store.PermissionContext(ctx, state.sess.ID)
 	pr := &PermissionRequest{
 		RequestUID:     uid,
 		SessionID:      state.sess.ID,
@@ -1006,6 +1021,14 @@ func (a *BaseAdapter) raiseAgentPermissionLocked(ctx context.Context, state *ses
 		Risk:           string(risk),
 		CommandPattern: pattern,
 		Reason:         reason,
+		Command:        mainArgument,
+		MainArg:        mainArgument,
+		OptionsJSON:    string(optsJSON),
+		Question:       ctxString(ctxInfo, "question"),
+		TaskPrompt:     ctxString(ctxInfo, "task_prompt"),
+		RecentMessagesJSON: ctxJSON(ctxInfo["recent_messages"]),
+		SessionTitle:   ctxString(ctxInfo, "session_title"),
+		SessionCwd:     ctxString(ctxInfo, "session_cwd"),
 	}
 	if err := a.store.InsertPermissionRequest(ctx, pr); err != nil {
 		return "", err
@@ -1018,7 +1041,7 @@ func (a *BaseAdapter) raiseAgentPermissionLocked(ctx context.Context, state *ses
 		ToolCallAgentID: tc.AgentToolCallID,
 		ToolName:        tc.ToolName,
 		Pattern:         pattern,
-		MainArg:         mainArg(tc.ToolName, json.RawMessage(tc.RawInput)),
+		MainArg:         mainArgument,
 		Risk:            risk,
 		CreatedAt:       time.Now(),
 	}
@@ -1031,7 +1054,7 @@ func (a *BaseAdapter) raiseAgentPermissionLocked(ctx context.Context, state *ses
 		"kind":           tc.ToolKind,
 		"risk":           string(risk),
 		"commandPattern": pattern,
-		"mainArg":        mainArg(tc.ToolName, json.RawMessage(tc.RawInput)),
+		"mainArg":        mainArgument,
 		"reason":         reason,
 		"options":        options,
 	})
@@ -1084,6 +1107,14 @@ func (a *BaseAdapter) ResolvePermission(requestUID string, dec PermissionDecisio
 			ToolName:     pr.ToolName,
 			Pattern:      pr.CommandPattern,
 			Risk:         RiskLevel(pr.Risk),
+		}
+		// PRD P0-1 acceptance #2: a pending request recovered without command
+		// context (pre-restart row predating migration 0010, or an agent
+		// option raise that carried no main argument) must NOT be judged on
+		// degraded information — the API answers with a hard error and the
+		// card renders view-only.
+		if pr.Command == "" && pr.MainArg == "" {
+			return PermissionResolution{}, &UndeducibleRequestError{RequestUID: requestUID, CommandPattern: pr.CommandPattern, Risk: pr.Risk}
 		}
 	}
 	return a.resolvePendingLocked(ctx, p, decision, dec)

@@ -148,6 +148,7 @@ func TestPermissionResolutionCarriesDecision(t *testing.T) {
 		"sessionId": "s", "toolCallId": "t1", "name": "Bash", "kind": "execute",
 		"rawInput": map[string]string{"command": "npm install x"},
 	}))
+	t.Logf("tool_call res = %#v", res)
 	got, err := a.ResolvePermission(res["requestId"].(string), PermissionDecision{Decision: "allow-session"})
 	if err != nil {
 		t.Fatalf("resolve: %v", err)

@@ -95,6 +95,19 @@ type PermissionRequest struct {
 	OptionID       string `json:"optionId,omitempty"`
 	CreatedAt      int64  `json:"createdAt"`
 	DecidedAt      int64  `json:"decidedAt,omitempty"`
+
+	// Decision-context snapshot (migration 0010, PRD P0-1): filled at
+	// insert time so a card rebuilt from SQLite carries the same context as
+	// the live WS event. Options/RecentMessages stay raw JSON here; the
+	// /api/permission-requests view decodes them.
+	Command            string `json:"command,omitempty"`
+	MainArg            string `json:"mainArg,omitempty"`
+	OptionsJSON        string `json:"-"`
+	Question           string `json:"question,omitempty"`
+	TaskPrompt         string `json:"taskPrompt,omitempty"`
+	RecentMessagesJSON string `json:"-"`
+	SessionTitle       string `json:"sessionTitle,omitempty"`
+	SessionCwd         string `json:"sessionCwd,omitempty"`
 }
 
 // Permission request outcomes.

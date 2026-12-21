@@ -574,7 +574,53 @@ func (s *Server) handlePermissionRequests(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"permissionRequests": reqs})
+	views := make([]map[string]any, 0, len(reqs))
+	for _, pr := range reqs {
+		views = append(views, permissionRequestView(pr))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"permissionRequests": views})
+}
+
+// permissionRequestView renders a permission_requests row in the same shape
+// the live WS event uses (PRD P0-1 DTO parity), decoding the persisted
+// options/recent_messages JSON and computing capabilities.deducible server
+// side: true when the row carries enough command context for the approval
+// desk to offer decisions, false → the card degrades to view-only.
+func permissionRequestView(pr *acpclient.PermissionRequest) map[string]any {
+	view := map[string]any{
+		"id":             pr.ID,
+		"requestId":      pr.RequestUID,
+		"sessionId":      pr.SessionID,
+		"toolCallId":     pr.ToolCallID,
+		"toolName":       pr.ToolName,
+		"risk":           pr.Risk,
+		"commandPattern": pr.CommandPattern,
+		"reason":         pr.Reason,
+		"outcome":        pr.Outcome,
+		"optionId":       pr.OptionID,
+		"createdAt":      pr.CreatedAt,
+		"decidedAt":      pr.DecidedAt,
+		"command":        pr.Command,
+		"mainArg":        pr.MainArg,
+		"question":       pr.Question,
+		"taskPrompt":     pr.TaskPrompt,
+		"sessionTitle":   pr.SessionTitle,
+		"sessionCwd":     pr.SessionCwd,
+		"capabilities":   map[string]any{"deducible": pr.Command != "" || pr.MainArg != ""},
+	}
+	if pr.OptionsJSON != "" {
+		var opts any
+		if json.Unmarshal([]byte(pr.OptionsJSON), &opts) == nil {
+			view["options"] = opts
+		}
+	}
+	if pr.RecentMessagesJSON != "" {
+		var recent any
+		if json.Unmarshal([]byte(pr.RecentMessagesJSON), &recent) == nil {
+			view["recentMessages"] = recent
+		}
+	}
+	return view
 }
 
 // handlePermissionDecision applies a human verdict (decision B) to a pending
@@ -863,7 +909,18 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 // writeBridgeError maps adapter/bridge errors onto HTTP statuses.
 func writeBridgeError(w http.ResponseWriter, err error) {
+	var undeducible *acpclient.UndeducibleRequestError
 	switch {
+	case errors.As(err, &undeducible):
+		// PRD P0-1 acceptance #2: verdicts on context-less recovered
+		// requests are refused, never executed.
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"code":           "permission_undeducible",
+			"error":          err.Error(),
+			"requestId":      undeducible.RequestUID,
+			"commandPattern": undeducible.CommandPattern,
+			"risk":           undeducible.Risk,
+		})
 	case errors.Is(err, acpclient.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case strings.Contains(err.Error(), "already resolved"), strings.Contains(err.Error(), "already exists"):

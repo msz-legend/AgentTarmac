@@ -95,6 +95,21 @@ CREATE INDEX IF NOT EXISTS idx_ui_events_session ON ui_events(session_id);`},
 	// 看到回话的具体内容 — the answer becomes a first-class session attribute
 	// surfaced on task rows and in exports, not just event-stream data).
 	{"0009_session_answer", `ALTER TABLE sessions ADD COLUMN answer TEXT NOT NULL DEFAULT ''`},
+	// 0010 persists the approval decision context (PRD P0-1: the pending
+	// card rebuilt from SQLite after a page reload or daemon restart lost
+	// the full command, options, question and task/session context that the
+	// live WS event carried, degrading to a bare request id). The columns
+	// are snapshot copies written at insert time; the live event stays the
+	// primary channel.
+	{"0010_permission_request_context", `
+ALTER TABLE permission_requests ADD COLUMN command TEXT NOT NULL DEFAULT '';
+ALTER TABLE permission_requests ADD COLUMN main_arg TEXT NOT NULL DEFAULT '';
+ALTER TABLE permission_requests ADD COLUMN options_json TEXT NOT NULL DEFAULT '';
+ALTER TABLE permission_requests ADD COLUMN question TEXT NOT NULL DEFAULT '';
+ALTER TABLE permission_requests ADD COLUMN task_prompt TEXT NOT NULL DEFAULT '';
+ALTER TABLE permission_requests ADD COLUMN recent_messages_json TEXT NOT NULL DEFAULT '';
+ALTER TABLE permission_requests ADD COLUMN session_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE permission_requests ADD COLUMN session_cwd TEXT NOT NULL DEFAULT '';`},
 }
 
 // ErrNotFound is returned by store lookups when the requested row does not exist.

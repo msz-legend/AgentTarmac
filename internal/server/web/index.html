@@ -821,6 +821,8 @@ const ROWS = [
 ["decision: allow_always · 二次确认","decision: allow_always · double confirm","decision: allow_always · 二重確認"],
 ["decision: reject_once · 复验说明写入 note","decision: reject_once · note recorded","decision: reject_once · note recorded"],
 ["仅展示 · 需原窗口处理","Display only · handle in the original window","表示のみ · 元のウィンドウで処理"],
+["信息不完整 · 仅可查看","Incomplete context · view only","情報不完全 · 表示のみ"],
+["该请求来自重启前，需回到原窗口处理","Raised before the last restart · handle it in the original window","再起動前のリクエスト · 元のウィンドウで処理してください"],
 ["已连接","connected","接続済み"],
 ["已断开","disconnected","切断"],
 ["删除","delete","削除"],
@@ -1206,10 +1208,24 @@ function setupCrossTabSync(){
 function refreshPending(){
   api("/api/permission-requests?outcome=pending").then(j => {
     const next = new Map();
-    for (const r of (j.permissionRequests || [])) next.set(r.requestId, {request_id:r.requestId, tool:r.toolName, command:r.commandPattern, risk:r.risk, reason:r.reason, session_id:r.sessionId, capabilities:["answerable"]});
+    for (const r of (j.permissionRequests || [])) next.set(r.requestId, pendingFromDTO(r));
     for (const id of S.pending.keys()) if (next.has(id)) next.set(id, S.pending.get(id));
     S.pending = next; if (!S.selected || !S.pending.has(S.selected)) S.selected = [...S.pending.keys()][0] || null; renderAll();
   }).catch(() => {});
+}
+
+/* pendingFromDTO maps a /api/permission-requests row (P0-1 DTO parity) to the
+   pending-card shape; deducible=false renders 信息不完整 · 仅可查看. */
+function pendingFromDTO(r){
+  const cap = r.capabilities || {};
+  return {request_id:r.requestId, tool:r.toolName, command:r.command || r.mainArg || r.commandPattern,
+    risk:r.risk, reason:r.reason, session_id:r.sessionId,
+    question:r.question || "", task_prompt:r.taskPrompt || "",
+    session_title:r.sessionTitle || "", session_cwd:r.sessionCwd || "",
+    recent_messages:Array.isArray(r.recentMessages) ? r.recentMessages : [],
+    options:Array.isArray(r.options) ? r.options : [],
+    capabilities:cap.deducible ? ["answerable"] : [],
+    ts:r.createdAt ? r.createdAt * 1000 : undefined};
 }
 
 /* ---------- local console auth ---------- */
@@ -1677,7 +1693,7 @@ function stripHTML(r){
         <span class="k"><span class="keynum">4</span>${esc(t("拒绝"))}</span>
         <span class="d">${esc(t("decision: reject_once · 复验说明写入 note"))}</span>
       </button>
-    </div>` : `<div class="strip-meta" style="margin-top:8px">${esc(t("仅展示 · 需原窗口处理"))}</div>`}
+    </div>` : `<div class="strip-meta" style="margin-top:8px"><strong>${esc(t("信息不完整 · 仅可查看"))}</strong> · ${esc(t("该请求来自重启前，需回到原窗口处理"))}</div>`}
   </div>`;
 }
 
@@ -2868,11 +2884,7 @@ async function initialLoad(){
       const pr = await api("/api/permission-requests?outcome=pending");
       for (const r of (pr.permissionRequests || [])){
         if (!S.resolvedIds.has(r.requestId) && !S.pending.has(r.requestId)){
-          S.pending.set(r.requestId, {
-            request_id: r.requestId, tool: r.toolName, command: r.commandPattern,
-            risk: r.risk, reason: r.reason, session_id: r.sessionId,
-            capabilities: ["answerable"],
-          });
+          S.pending.set(r.requestId, pendingFromDTO(r));
         }
       }
     } catch(err){}

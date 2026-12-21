@@ -340,99 +340,15 @@ func (b *Bridge) RecordFrameOut(method string, params json.RawMessage) {
 }
 
 // permissionContext builds the task/session context carried on a
-// permission_request event. The approval desk uses these fields to show the
-// user's original question and the recent conversation instead of a bare
-// request id. All lookups are best-effort: a missing DB row never blocks the
-// approval prompt.
+// permission_request event. Delegates to the store so the live WS enrichment
+// and the insert-time DB snapshot (PRD P0-1) share one implementation.
 func (b *Bridge) permissionContext(sessionID string) map[string]any {
-	out := map[string]any{}
-	if b.store == nil || sessionID == "" {
-		return out
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-
-	if sess, err := b.store.GetSession(ctx, sessionID); err == nil && sess != nil {
-		out["session_title"] = sess.Title
-		out["session_cwd"] = sess.CWD
-		out["session_status"] = sess.Status
+	if b.store == nil || sessionID == "" {
+		return map[string]any{}
 	}
-	if tasks, err := b.store.ListTasks(ctx, ""); err == nil {
-		var best *acpclient.Task
-		for _, task := range tasks {
-			if task == nil || task.SessionID != sessionID {
-				continue
-			}
-			if best == nil || task.CreatedAt >= best.CreatedAt {
-				best = task
-			}
-		}
-		if best != nil {
-			out["task_id"] = best.ID
-			out["task_prompt"] = best.Prompt
-			out["question"] = best.Prompt
-		}
-	}
-	if events, err := b.store.ListUIEvents(ctx, 12, sessionID); err == nil {
-		recent := make([]map[string]any, 0, 6)
-		for i := len(events) - 1; i >= 0 && len(recent) < 6; i-- {
-			ev := events[i]
-			if ev == nil {
-				continue
-			}
-			var p map[string]any
-			_ = json.Unmarshal(ev.Payload, &p)
-			text := ""
-			switch ev.Type {
-			case "status":
-				if s, ok := p["content"].(string); ok {
-					text = s
-				}
-			case "permission_request":
-				tool, _ := p["tool"].(string)
-				cmd, _ := p["command"].(string)
-				if tool != "" {
-					text = "permission_request: " + tool
-					if cmd != "" {
-						text += " " + cmd
-					}
-				}
-			case "tool_call":
-				tool, _ := p["tool"].(string)
-				action, _ := p["action"].(string)
-				if tool != "" {
-					text = "tool_call: " + tool + " " + action
-				}
-			case "task":
-				action, _ := p["action"].(string)
-				title, _ := p["title"].(string)
-				if title == "" {
-					title, _ = p["prompt"].(string)
-				}
-				if title != "" {
-					text = "task: " + action + " " + title
-				}
-			}
-			if text == "" {
-				continue
-			}
-			recent = append(recent, map[string]any{
-				"type": ev.Type,
-				"ts":   ev.Ts * 1000,
-				"text": truncateContext(text, 240),
-			})
-		}
-		out["recent_messages"] = recent
-	}
-	return out
-}
-
-func truncateContext(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
+	return b.store.PermissionContext(ctx, sessionID)
 }
 
 // recordPermissionResolved records the human decision as a permission_resolved

@@ -783,6 +783,11 @@ const ROWS = [
 ["daemon","daemon","daemon"],
 ["Agent","Agents","エージェント"],
 ["待放行","Pending","承認待ち"],
+["排队中","Queued","実行待ち"],
+["运行中","Running","実行中"],
+["已完成","Finished","完了"],
+["失联","Unreachable","応答なし"],
+["等待输入","Awaiting input","入力待ち"],
 ["会话","Sessions","セッション"],
 ["连接中…","connecting…","接続中…"],
 ["全局态势","Status Board","态势ボード"],
@@ -1558,13 +1563,29 @@ const fmtTime = ts => { if (!ts) return ""; const d = new Date(ts); return isNaN
 const mapState = (st, done) => done || st === "completed" || st === "closed" ? "finished"
   : st === "running" ? "running"
   : st === "awaiting_approval" ? "waiting_approval"
+  : st === "awaiting_input" ? "waiting_approval"
   : st === "failed" ? "failed" : "idle";
+// P1-4 state dictionary: the single place that maps the backend's raw state
+// values onto localized pill labels (zh/EN/JA). A new backend state only
+// needs one row here; unknown states fall back to the raw value.
+const STATE_LABEL = {
+  queued:           ["排队中", "Queued", "実行待ち"],
+  running:          ["运行中", "Running", "実行中"],
+  waiting_approval: ["待放行", "Awaiting approval", "承認待ち"],
+  finished:         ["已完成", "Finished", "完了"],
+  failed:           ["失败", "Failed", "失敗"],
+  cancelled:        ["已取消", "Cancelled", "キャンセル済み"],
+  dead:             ["失联", "Unreachable", "応答なし"],
+  awaiting_input:   ["等待输入", "Awaiting input", "入力待ち"],
+};
+const stateLabel = st => { const r = STATE_LABEL[st]; return r ? t(r[0]) : (st || "—"); };
 const kindOf = (agent, sessionID) => (agent && agent.kind)
   || ((S.sessions.find(x => x.id === sessionID) || {}).kind) || "";
 const pillFor = st => {
   const m = {running:"s-running", waiting_approval:"s-waiting_approval", dead:"s-dead", failed:"s-failed",
-             idle:"s-idle", finished:"s-finished", starting:"s-starting", cancelled:"s-cancelled"};
-  return `<span class="pill ${m[st]||""}"><span class="dot"></span>${esc(st||"—")}</span>`;
+             idle:"s-idle", finished:"s-finished", starting:"s-starting", cancelled:"s-cancelled",
+             queued:"s-idle", awaiting_input:"s-waiting_approval"};
+  return `<span class="pill ${m[st]||""}"><span class="dot"></span>${esc(stateLabel(st))}</span>`;
 };
 
 function renderAll(){ renderCounts(); renderQueue(); renderBoard(); renderSessions(); renderTasks(); renderTimeline(); renderRules(); renderApprovalMemory(); renderApprovals(); renderNotify(); renderStatusline(); }
@@ -1610,8 +1631,10 @@ function renderTasks(){
   ["#btnTaskDispatch", "#task-prompt", "#task-kind", "#task-cwd", "#btnPickCwd"].forEach(sel => {
     const el = $(sel); if (el) el.disabled = S.tasksPaused;
   });
+  // P1-4: filter on the backend's RAW state value — the dropdown options are
+  // raw values, and mapping first (queued→idle) made 排队中 match nothing.
   const rows = S.taskFilter === "all" ? S.tasks
-    : S.tasks.filter(x => mapTaskState(x.state || "queued") === S.taskFilter);
+    : S.tasks.filter(x => (x.state || "queued") === S.taskFilter);
   if (!rows.length){
     b.innerHTML = `<div class="empty">${esc(t(S.tasks.length ? "没有匹配的任务" : "暂无数据"))}</div>`;
     return;
@@ -1647,10 +1670,13 @@ function taskRowHTML(task){
 // failed red, running green, queued idle).
 function mapTaskState(st){
   switch(st){
+    case "queued": return "queued";
     case "running": return "running";
     case "finished": return "finished";
     case "failed": return "failed";
     case "cancelled": return "cancelled"; // vibe-trial R2-F1: was rendered as idle
+    case "dead": return "dead";
+    case "awaiting_input": return "awaiting_input";
     default: return "idle";
   }
 }

@@ -138,6 +138,12 @@ h1{font-size:19px;font-weight:650;letter-spacing:-.025em;margin:0 0 4px}
 .pill.s-cancelled .dot{background:var(--amber)}
 .pill.s-starting{color:var(--blue);border-color:#33465c}
 .pill.s-starting .dot{background:var(--blue)}
+/* P1-5: expandable tool-trail rows */
+details.ev.tool-ev > summary{cursor:pointer;list-style:none}
+details.ev.tool-ev > summary::-webkit-details-marker{display:none}
+details.ev.tool-ev[open] .ev-detail{display:none}
+.tool-input{padding:6px 0 4px 12px}
+.tool-input pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-word;font-size:11px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px;max-height:320px;overflow:auto}
 .risk{display:inline-block;padding:1px 7px;border-radius:5px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
 .risk.low{color:var(--muted);background:var(--surface2)}
 .risk.medium{color:var(--blue);background:rgba(127,163,201,.14)}
@@ -949,6 +955,11 @@ const ROWS = [
 ["已加载更多事件","More history loaded","履歴をさらに読み込みました"],
 ["更多操作","More actions","その他の操作"],
 ["复制 ID","Copy ID","ID をコピー"],
+["复制入参","Copy input","入力をコピー"],
+["入参已复制","Input copied","入力をコピーしました"],
+["加载更早","Load earlier","前を読み込む"],
+["已到会话起点","Start of session","会話の先頭です"],
+["已加载 N 条","Loaded N","N 件読み込み済み"],
 ["ID 已复制","ID copied","ID をコピーしました"],
 ["快捷键仅在此页生效：↑/j 上一条、↓/k 下一条、1 放行一次、2 会话内放行、3 永久放行、4 拒绝。","Shortcuts work only here: ↑/j previous, ↓/k next, 1 allow once, 2 allow in session, 3 always allow, 4 reject.","ショートカットはこのページのみ：↑/j 前へ、↓/k 次へ、1 一度許可、2 セッション内許可、3 常時許可、4 拒否。"],
 ["本地控制台登录","Local console sign-in","ローカルコンソール login"],
@@ -1163,6 +1174,7 @@ const S = {
   resolvedIds: new Set(), // keeps replays from resurrecting stale entries
   confirmArm: new Set(),  // allow_always double-confirm (decision B)
   tasks: [], tasksPaused: false, toolCallsBySession: {}, eventsBySession: {},
+  sessionCursor: {}, sessionEventsDone: {}, sessionExpanded: {},
   selected: null,
   denyFor: null,
   rosterFilter: "all",
@@ -1944,7 +1956,7 @@ function talkBubbles(sessionId){
     <div style="padding:4px 16px 10px">
       <div class="strip-meta" style="margin-bottom:6px">${t("Agent 回话")}</div>
       ${turns.map(tn => `
-        <div style="background:var(--surface3,rgba(255,255,255,.04));border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:4px 0;max-height:220px;overflow:auto">
+        <div style="background:var(--surface3,rgba(255,255,255,.04));border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:4px 0">
           <div style="font-size:10.5px;color:var(--faint);margin-bottom:4px">${esc(tn.kind === "plan" ? "plan" : "")}${esc(fmtTime(tn.ts))}</div>
           <div style="word-break:break-word;font-size:12.5px;line-height:1.5;color:var(--fg)" class="mdbody">${mdRender(tn.text)}</div>
         </div>`).join("")}
@@ -1956,15 +1968,23 @@ function talkBubbles(sessionId){
 function sessionDetailHTML(s){
   const evs = S.events.filter(e => e.session_id === s.id).slice(-50).reverse();
   const calls = (S.toolCallsBySession[s.id] || []);
+  // P1-5: each trail row expands to the full formatted raw_input with a copy
+  // button (details/summary — no re-render needed to toggle).
   const trail = calls.length ? `
     <div style="padding:0 16px 8px">
-      ${calls.map(c => `
-        <div class="ev" title="${esc(c.rawInput||"")}">
+      ${calls.map((c, i) => `
+        <details class="ev tool-ev">
+          <summary title="${esc(c.rawInput||"")}">
           <span class="ev-time">${esc(fmtTime((c.createdAt||0)*1000))}</span>
           <span class="ev-kind">${esc(c.name||"tool")}</span>
           <span class="ev-body"><span class="ev-text">${esc(c.status||"")}${c.risk && c.risk !== "low" ? " · risk:" + esc(c.risk) : ""}</span>
           <span class="ev-detail">${esc(String(c.rawInput||"").slice(0,80))}</span></span>
-        </div>`).join("")}
+          </summary>
+          <div class="tool-input">
+            <button class="btn" data-action="copyToolInput" data-call="${esc(String(i))}" data-id="${esc(s.id)}">${esc(t("复制入参"))}</button>
+            <pre>${esc(formatToolInput(c.rawInput))}</pre>
+          </div>
+        </details>`).join("")}
     </div>` : "";
   // Full dispatch prompt for this session (user request: 看到回话的具体内容 —
   // the prompt is the user's half of the conversation).
@@ -1974,6 +1994,14 @@ function sessionDetailHTML(s){
       <div class="strip-meta" style="margin-bottom:4px">${t("任务描述")}</div>
       <div style="white-space:pre-wrap;word-break:break-word;font-size:12px;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:8px;padding:8px 10px;max-height:140px;overflow:auto">${esc(task.prompt)}</div>
     </div>` : "";
+  // P1-5: session event pagination strip — 已加载 X（/ 共 Y，缺失则省略）.
+  const loaded = (S.eventsBySession[s.id] || []).length;
+  const done = !!S.sessionEventsDone[s.id];
+  const paging = `
+    <div style="padding:2px 16px 6px;display:flex;gap:10px;align-items:center">
+      <span class="strip-meta">${t("已加载 N 条").replace("N", loaded)}</span>
+      <button class="btn" data-action="loadEarlier" data-id="${esc(s.id)}"${done || !S.sessionCursor[s.id] ? " disabled" : ""}>${done ? esc(t("已到会话起点")) : esc(t("加载更早"))}</button>
+    </div>`;
   return `
   <div style="background:var(--surface2);border-bottom:1px solid var(--line)">
     <div style="padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -1983,9 +2011,20 @@ function sessionDetailHTML(s){
     </div>
     ${promptBlock}
     ${talkBubbles(s.id)}
+    ${paging}
     ${trail}
     ${evs.length ? evs.map(evHTML).join("") : `<div class="empty">${esc(t("暂无数据"))}</div>`}
   </div>`;
+}
+
+// formatToolInput pretty-prints a tool call's raw_input for the expanded trail
+// row; non-JSON input is shown verbatim (P1-5 acceptance: 完整入参可读可复制).
+function formatToolInput(raw){
+  const s = String(raw || "");
+  try {
+    const v = JSON.parse(s);
+    return typeof v === "string" ? s : JSON.stringify(v, null, 2);
+  } catch(e){ return s; }
 }
 
 // refreshSessions re-pulls the session ledger (fork/continue flows).
@@ -1999,12 +2038,33 @@ async function fetchToolCalls(sessionId){
 // fetchSessionEvents pulls this session's persisted event stream (vibe-trial
 // R2-F5 made status events carry the agent's utterances; the detail view now
 // renders them as 回话 bubbles — user request 2026-11-14: 看到回话的具体内容).
-// The API returns oldest-first, matching conversation order.
+// The API returns oldest-first. P1-5: first page is capped at 200; older
+// history arrives through 加载更早 cursor pagination (next_cursor from
+// /api/events), so a long session does not stall the detail view.
 async function fetchSessionEvents(sessionId){
   try {
-    const j = await api("/api/events?session=" + encodeURIComponent(sessionId) + "&limit=500");
+    const j = await api("/api/events?session=" + encodeURIComponent(sessionId) + "&limit=200");
     S.eventsBySession[sessionId] = j.events || [];
+    S.sessionCursor[sessionId] = j.next_cursor || null;
+    // A short first page means the whole session is already here.
+    S.sessionEventsDone[sessionId] = !j.next_cursor;
   } catch(e){ /* fallback to in-memory ring below */ }
+}
+
+// loadEarlierSessionEvents appends the next older page in front of the
+// loaded window (P1-5 acceptance: cursor pagination + 到起点终态).
+async function loadEarlierSessionEvents(sessionId){
+  const cursor = S.sessionCursor[sessionId];
+  if (!cursor || S.sessionEventsDone[sessionId]) return;
+  try {
+    const j = await api("/api/events?session=" + encodeURIComponent(sessionId)
+      + "&limit=200&before=" + encodeURIComponent(cursor));
+    const older = j.events || [];
+    S.eventsBySession[sessionId] = older.concat(S.eventsBySession[sessionId] || []);
+    if (j.next_cursor) S.sessionCursor[sessionId] = j.next_cursor;
+    else { S.sessionCursor[sessionId] = null; S.sessionEventsDone[sessionId] = true; }
+    renderSessions();
+  } catch(e){ toast(friendlyError(e)); }
 }
 
 async function refreshSessions(){
@@ -2599,6 +2659,16 @@ document.addEventListener("click", e => {
   if (a === "exportSession"){
     const el = e.target.closest("[data-action]");
     if (el && !el.disabled) downloadExport(el.dataset.id, el.dataset.format);
+  }
+  if (a === "loadEarlier"){
+    const el = e.target.closest('[data-action="loadEarlier"]');
+    if (el && !el.disabled) loadEarlierSessionEvents(el.dataset.id);
+  }
+  if (a === "copyToolInput"){
+    const el = e.target.closest('[data-action="copyToolInput"]');
+    if (!el) return;
+    const call = (S.toolCallsBySession[el.dataset.id] || [])[Number(el.dataset.call)] || {};
+    copyText(formatToolInput(call.rawInput)).then(ok => toast(t(ok ? "入参已复制" : "复制失败，请手动选择")));
   }
   if (a === "sessionFork"){
     const el = e.target.closest('[data-action="sessionFork"]');

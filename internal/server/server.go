@@ -228,7 +228,7 @@ func (s *Server) EmitFrame(method string, params json.RawMessage) {
 		if json.Unmarshal(params, &p) == nil && p.Risk == acpclient.RiskHigh {
 			// PRD F9 acceptance: high-risk approvals reach the operator even
 			// with every Hub tab closed (Service Worker + Web Push).
-			go s.push.Notify("AgentHub · 待放行", labelSnippet(p.Name, p.Risk, p.SessionID), "agenthub:perm:"+p.SessionID)
+			go s.push.Notify("AgentTramac · 待放行", labelSnippet(p.Name, p.Risk, p.SessionID), "agenthub:perm:"+p.SessionID)
 		}
 	}
 	if method == "session/update" {
@@ -246,7 +246,7 @@ func (s *Server) EmitFrame(method string, params json.RawMessage) {
 				go s.wecom.NotifySessionFailed(p.SessionID, p.Error)
 			}
 			if s.push != nil {
-				go s.push.Notify("AgentHub · 会话失败", snippet(p.SessionID, p.Error), "agenthub:failed:"+p.SessionID)
+				go s.push.Notify("AgentTramac · 会话失败", snippet(p.SessionID, p.Error), "agenthub:failed:"+p.SessionID)
 			}
 		}
 	}
@@ -488,7 +488,7 @@ func renderSessionMarkdown(b *acpclient.SessionExport) string {
 	var sb strings.Builder
 	s := b.Session
 	if s == nil {
-		return "# AgentHub session export\n\n(empty)\n"
+		return "# AgentTramac session export\n\n(empty)\n"
 	}
 	fmt.Fprintf(&sb, "# 会话 %s\n\n", s.ID)
 	fmt.Fprintf(&sb, "- Agent: %s\n- CWD: `%s`\n- 模型: %s (%s)\n- 状态: %s\n- 回合: %d\n- Tokens: 入 %d / 出 %d\n- 标题: %s\n- 来源: %s\n",

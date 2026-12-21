@@ -46,7 +46,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	webIndexOnce.Do(func() {
 		raw, err := fs.ReadFile(webFS, "web/index.html")
 		if err != nil {
-			webIndexHTML = []byte("<!doctype html><title>AgentHub</title><p>console embed error</p>")
+			webIndexHTML = []byte("<!doctype html><title>AgentTramac</title><p>console embed error</p>")
 			return
 		}
 		webIndexHTML = raw

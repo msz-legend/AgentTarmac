@@ -16,12 +16,12 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: "AgentHub", body: event.data ? event.data.text() : "" };
+    data = { title: "AgentTramac", body: event.data ? event.data.text() : "" };
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "AgentHub", {
+    self.registration.showNotification(data.title || "AgentTramac", {
       body: data.body || "",
-      tag: data.tag || "agenthub",
+      tag: data.tag || "AgentTramac",
       renotify: true,
     })
   );

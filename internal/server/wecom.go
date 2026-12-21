@@ -93,7 +93,7 @@ func (n *WecomNotifier) NotifyPermissionRequest(sessionID, toolName, risk, reaso
 	if n.suppressed("perm", sessionID) {
 		return
 	}
-	body := fmt.Sprintf("AgentHub 审批请求\n会话: %s\n工具: %s\n风险: %s\n原因: %s\n\n请在控制台处理。", sessionID, toolName, risk, reason)
+	body := fmt.Sprintf("AgentTramac 审批请求\n会话: %s\n工具: %s\n风险: %s\n原因: %s\n\n请在控制台处理。", sessionID, toolName, risk, reason)
 	n.send(ctx, body, "wecom|perm|"+sessionID+"|"+toolName, sessionID)
 }
 
@@ -107,7 +107,7 @@ func (n *WecomNotifier) NotifySessionFailed(sessionID, reason string) {
 	if n.suppressed("failed", sessionID) {
 		return
 	}
-	body := fmt.Sprintf("AgentHub 会话失败\n会话: %s\n原因: %s", sessionID, reason)
+	body := fmt.Sprintf("AgentTramac 会话失败\n会话: %s\n原因: %s", sessionID, reason)
 	n.send(ctx, body, "wecom|failed|"+sessionID+"|"+reason, sessionID)
 }
 
@@ -116,7 +116,7 @@ func (n *WecomNotifier) Test(ctx context.Context) error {
 	if n == nil || n.transport == nil {
 		return fmt.Errorf("wecom notifier not configured")
 	}
-	return n.transport.Post(ctx, "AgentHub 通知测试：企微通道正常。")
+	return n.transport.Post(ctx, "AgentTramac 通知测试：企微通道正常。")
 }
 
 func (n *WecomNotifier) send(ctx context.Context, body, tailHash, sessionID string) {

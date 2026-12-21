@@ -797,6 +797,7 @@ const ROWS = [
 ["待放行","Pending","承認待ち"],
 ["排队中","Queued","実行待ち"],
 ["运行中","Running","実行中"],
+["失败","Failed","失敗"],
 ["已完成","Finished","完了"],
 ["失联","Unreachable","応答なし"],
 ["等待输入","Awaiting input","入力待ち"],
@@ -1121,6 +1122,13 @@ const DICT = {en:{}, ja:{}, "zh-CN":{}};
 // Dynamic data-i18n keys set by openEditor have no static markup snapshot.
 DICT["zh-CN"]["edit.rule"] = "编辑规则";
 DICT["zh-CN"]["edit.memory"] = "编辑审批记忆";
+// P0-2: dynamically re-keyed buttons (dataset.i18n swaps) must round-trip back
+// to Chinese too — localize() falls back to the captured zh text otherwise and
+// resurrects「加载历史」after the button already reached「已全部加载」.
+DICT["zh-CN"]["stream.history"] = "加载历史";
+DICT["zh-CN"]["event.loadMore"] = "加载更多";
+DICT["zh-CN"]["event.allLoaded"] = "已全部加载";
+DICT["zh-CN"]["event.loadedMore"] = "已加载更多事件";
 DICT.en["已重新派发任务"] = "Task re-dispatched in the same workspace";
 DICT.ja["已重新派发任务"] = "同じワークスペースでタスクを再投入しました";
 for (const r of ROWS){ DICT.en[r[0]]=r[1]; DICT.ja[r[0]]=r[2]; }
@@ -1199,6 +1207,9 @@ function setLang(l){
 }
 
 /* ---------- state ---------- */
+// P2-9: the deep link the operator F5'd on, captured before any render can
+// overwrite the hash (startConsole/renderQueue call updateHash eagerly).
+const BOOT_HASH = location.hash;
 const S = {
   events: [], sessions: [], agents: [], rules: [],
   pending: new Map(),     // request_id -> payload
@@ -1412,7 +1423,12 @@ function restartRenewalTimer(){
 // friendlyError maps known backend error strings to localized, actionable
 // messages instead of leaking raw English into the console (PM-REVIEW P1-9).
 function friendlyError(err){
-  const raw = String((err && err.message) || err || "");
+  // P2-10: a deserialized error object without .message used to stringify as
+  // "[object Object]" — show its JSON instead of the placeholder.
+  let raw = (err && err.message) || "";
+  if (!raw && err && typeof err === "object"){
+    try { raw = JSON.stringify(err); } catch(e){ raw = String(err); }
+  } else if (!raw) raw = String(err || "");
   // P2-10 ③: stable server codes localize before any prose matching.
   const code = (err && err.code) || "";
   if (code === "conflict" || code === "rule_exists") return t("操作冲突：对象状态已变化，请刷新后重试") + "（" + raw + "）";
@@ -2221,7 +2237,7 @@ async function loadEventHistory(reset){
     renderTimeline(); renderCounts(); refreshEventSessionFilter();
     toast(t(reset ? "已加载历史事件" : "已加载更多事件"));
   } catch(e){ toast(friendlyError(e)); }
-  finally { btn.disabled = false; }
+  finally { btn.disabled = !S.eventHasMore; }  // exhausted cursor stays disabled
 }
 
 function csvCell(v){
@@ -2709,7 +2725,9 @@ function setView(v){
 }
 // restoreFromHash runs once after initialLoad (P2-9 acceptance #1).
 function restoreFromHash(){
-  const h = decodeURIComponent(location.hash || "").replace(/^#/, "");
+  // location.hash is already clobbered by render-time updateHash() calls by
+  // the time we get here — restore from the value captured at boot instead.
+  const h = decodeURIComponent(BOOT_HASH || "").replace(/^#/, "");
   if (!h) return;
   const slash = h.indexOf("/");
   const v = slash < 0 ? h : h.slice(0, slash);

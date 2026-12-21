@@ -30,7 +30,7 @@ func TestWebConsoleServed(t *testing.T) {
 		t.Fatalf("GET / = %d", resp.StatusCode)
 	}
 	page := string(raw)
-	for _, want := range []string{"AgentHub", "__TARMAC_BOOT__", "view-desk", "denyModal", "放行台"} {
+	for _, want := range []string{"AgentTramac", "__TARMAC_BOOT__", "view-desk", "denyModal", "放行台"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("console page missing %q", want)
 		}

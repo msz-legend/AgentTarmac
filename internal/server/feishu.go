@@ -80,8 +80,8 @@ func (n *FeishuNotifier) NotifyPermissionRequest(sessionID, requestID, toolName,
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	title := "AgentHub 审批请求"
-	body := fmt.Sprintf("会话: %s\n工具: %s\n风险: %s\n模式: %s\n原因: %s\n请求: %s\n\n请在 AgentHub 控制台的「审批」页处理。",
+	title := "AgentTramac 审批请求"
+	body := fmt.Sprintf("会话: %s\n工具: %s\n风险: %s\n模式: %s\n原因: %s\n请求: %s\n\n请在 AgentTramac 控制台的「审批」页处理。",
 		sessionID, toolName, risk, pattern, reason, requestID)
 
 	if n.suppressed("perm", sessionID) {
@@ -120,8 +120,8 @@ func (n *FeishuNotifier) NotifySessionFailed(sessionID, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	title := "AgentHub 会话失败"
-	body := fmt.Sprintf("会话: %s\n原因: %s\n\n请在 AgentHub 控制台查看详情。", sessionID, reason)
+	title := "AgentTramac 会话失败"
+	body := fmt.Sprintf("会话: %s\n原因: %s\n\n请在 AgentTramac 控制台查看详情。", sessionID, reason)
 
 	if n.suppressed("failed", sessionID) {
 		return
@@ -166,7 +166,7 @@ func (n *FeishuNotifier) Test(ctx context.Context) error {
 	if n == nil || n.webhookURL == "" {
 		return fmt.Errorf("feishu webhook not configured")
 	}
-	return n.post(ctx, "AgentHub 通知测试", "这是一条来自 Hub 控制台的测试消息。如果你看到它，说明 webhook 通道工作正常。")
+	return n.post(ctx, "AgentTramac 通知测试", "这是一条来自 AgentTramac 控制台的测试消息。如果你看到它，说明 webhook 通道工作正常。")
 }
 
 // post sends one text message, adding the signature parameters when a secret

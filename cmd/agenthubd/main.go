@@ -270,7 +270,9 @@ func main() {
 	// 默认关闭、显式开启).
 	if *relayURL != "" {
 		dialURL := relayDialURL(*relayURL, srv.HubID())
-		dialer := &relay.Dialer{RelayURL: dialURL, Handler: srv.Handler(), Log: logger}
+		// The WS tunnel (phone's live event stream) needs the daemon's local
+		// WS address so the Dialer can bridge /{hubID}/ws to srv's own /ws.
+		dialer := &relay.Dialer{RelayURL: dialURL, Handler: srv.Handler(), LocalAddr: srv.Addr(), Log: logger}
 		go func() {
 			if err := dialer.Run(ctx); err != nil && ctx.Err() == nil {
 				logger.Printf("relay: %v", err)

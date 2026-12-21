@@ -4,3 +4,6 @@ ts	phase	decision	why	evidence	result
 2026-12-21T20:18:39+08:00	Gate1	APK 形态=瘦客户端（WebView 壳指向 PC daemon），android/ 目录为新增交付物	用户卡片自定义答复「APK还是做瘦客户端」；仓库无 Android 工程须新建	ask_user 返回 m00962	confirmed
 2026-12-21T20:20:47+08:00	Gate2	solution-design.md v0 落盘：D1-D7 技术决策 + A/R1/R2/R3/Verify 阶段 + 风险表	迁移机制（registeredMigrations 0001-0009）、认证无宽限（console_auth.go:162）、测试基建（qa/vibe-trial shims）已查证	docs/solution-design.md	strated-v0
 2026-12-21T20:20:47+08:00	Build	Build=lead 实例；Self-test=委派另一模型实例（agent_route 选型），report-only	vibe-dev-pipeline ③④ 隔离硬规则	本决策记录	planned
+2026-12-22T06:08:33+08:00	Gate1	手机瘦客户端 P1 范围=relay 无感切换版，11 项决策确认（本地 relay 验证/自动生成 hubID/直连降级/secret 长期有效/双 daemon 真机验证）	绑定码痛点需一次扫码无感；两轮 grill-me 卡片全答	ask_user 返回 m02851 + m02783	confirmed
+2026-12-22T06:09:47+08:00	Gate2	solution-design-phone-pairing.md v0 落盘：C1-C6 关键决策 + 数据形状 + 失败路径 + 6 条验收路径	relay 现仅转发 HTTP（relay.go:168-173）；hub 同 ID 替换连接（relay.go:108-113）；bootstrap 一次性烧毁（console_auth.go:151-152）	docs/solution-design-phone-pairing.md	strated-v0
+2026-12-22T06:21:06+08:00	Build	切片2 relay WS 隧道 GREEN：协议扩展 ws_open/ws_frame/ws_close + 早到帧缓冲竞态修复 + daemon LocalAddr 集成	先写 TestWebSocketTunnelThroughRelay 红灯（LocalAddr 缺失→编译失败）再实现；race 检出两处竞态并修复；go test ./... 全绿	internal/relay/relay.go + relay_ws_test.go + cmd/agenthubd/main.go:274	confirmed

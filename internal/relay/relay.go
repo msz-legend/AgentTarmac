@@ -38,6 +38,7 @@ type Server struct {
 	mu   sync.RWMutex
 	hubs map[string]*hubConn // hubID → live hub connection
 	wait map[string]chan *respMsg
+	wsWait map[string]chan wsEvent // wsID → WS tunnel events (multi-frame)
 	seq  int64
 }
 
@@ -59,6 +60,13 @@ type respMsg struct {
 	Status int               `json:"status"`
 	Header map[string]string `json:"header,omitempty"`
 	Body   string            `json:"body,omitempty"`
+	Kind   string            `json:"kind,omitempty"` // ws_open | ws_frame | ws_close (empty = HTTP response)
+}
+
+// wsEvent is a decoded WS tunnel frame delivered to a waiting handleWSForward.
+type wsEvent struct {
+	kind string // ws_open | ws_frame | ws_close
+	data []byte
 }
 
 // New creates the relay server.
@@ -66,7 +74,7 @@ func New(token string, logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.Default()
 	}
-	return &Server{token: token, log: logger, hubs: map[string]*hubConn{}, wait: map[string]chan *respMsg{}}
+	return &Server{token: token, log: logger, hubs: map[string]*hubConn{}, wait: map[string]chan *respMsg{}, wsWait: map[string]chan wsEvent{}}
 }
 
 // Handler mounts the relay routes:
@@ -132,6 +140,20 @@ func (s *Server) handleHubConnect(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(raw, &resp) != nil {
 			continue
 		}
+		if resp.Kind != "" {
+			// WS tunnel event: route to its long-lived channel (do NOT delete).
+			s.mu.RLock()
+			ch := s.wsWait[resp.ID]
+			s.mu.RUnlock()
+			if ch != nil {
+				data, _ := base64.StdEncoding.DecodeString(resp.Body)
+				select {
+				case ch <- wsEvent{kind: resp.Kind, data: data}:
+				default: // tunnel reader gone; drop
+				}
+			}
+			continue
+		}
 		s.mu.Lock()
 		ch := s.wait[resp.ID]
 		delete(s.wait, resp.ID)
@@ -157,6 +179,11 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 	if hub == nil {
 		http.Error(w, "relay: hub "+hubID+" offline", http.StatusBadGateway)
+		return
+	}
+	// WebSocket upgrade: tunnel /{hubID}/ws to the hub's own WS endpoint.
+	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		s.handleWSForward(w, r, hub, path)
 		return
 	}
 
@@ -211,6 +238,90 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleWSForward bridges a browser/phone WS connection to the hub over the
+// existing JSON-over-WS hub link. The relay never reads payload semantics —
+// it just relays base64 frames both ways (§9 红线 3: 不落地).
+func (s *Server) handleWSForward(w http.ResponseWriter, r *http.Request, hub *hubConn, path string) {
+	upgrader := websocket.Upgrader{
+		CheckOrigin:      func(*http.Request) bool { return true },
+		HandshakeTimeout: 10 * time.Second,
+	}
+	browser, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer browser.Close()
+
+	s.mu.Lock()
+	s.seq++
+	wsID := "ws-" + strconv.FormatInt(s.seq, 10)
+	ch := make(chan wsEvent, 16)
+	s.wsWait[wsID] = ch
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.wsWait, wsID)
+		s.mu.Unlock()
+		closeReq, _ := json.Marshal(reqMsg{ID: wsID, Method: "WS_CLOSE"})
+		hub.mu.Lock()
+		_ = hub.conn.WriteMessage(websocket.TextMessage, closeReq)
+		hub.mu.Unlock()
+	}()
+
+	// Forward auth headers verbatim — the Hub's /ws is Bearer-protected.
+	header := map[string]string{}
+	for k, vs := range r.Header {
+		if strings.EqualFold(k, "Authorization") || strings.EqualFold(k, "Cookie") {
+			header[k] = strings.Join(vs, ",")
+		}
+	}
+	openReq, _ := json.Marshal(reqMsg{ID: wsID, Method: "WS_OPEN", Path: path, Header: header})
+	hub.mu.Lock()
+	err = hub.conn.WriteMessage(websocket.TextMessage, openReq)
+	hub.mu.Unlock()
+	if err != nil {
+		return
+	}
+
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case ev := <-ch:
+				switch ev.kind {
+				case "ws_frame":
+					if err := browser.WriteMessage(websocket.TextMessage, ev.data); err != nil {
+						return
+					}
+				case "ws_close":
+					_ = browser.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+					return
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+
+	for {
+		mt, data, err := browser.ReadMessage()
+		if err != nil {
+			break
+		}
+		if mt != websocket.TextMessage && mt != websocket.BinaryMessage {
+			continue
+		}
+		frameReq, _ := json.Marshal(reqMsg{ID: wsID, Method: "WS_FRAME", Body: base64.StdEncoding.EncodeToString(data)})
+		hub.mu.Lock()
+		err = hub.conn.WriteMessage(websocket.TextMessage, frameReq)
+		hub.mu.Unlock()
+		if err != nil {
+			break
+		}
+	}
+	close(done)
+}
+
 func formatID(seq int64) string {
 	return "req-" + strconv.FormatInt(seq, 10)
 }
@@ -220,9 +331,17 @@ func formatID(seq int64) string {
 type Dialer struct {
 	RelayURL string // wss://host/relay/hub/{id}?token=…
 	Handler  http.Handler
+	LocalAddr string // host:port of the local daemon WS (e.g. 127.0.0.1:8799), for WS tunnels
 	Log      *log.Logger
 
 	mu sync.Mutex // serializes response writes on one WS connection
+	wsSessions map[string]*wsSession // wsID → local WS connection
+	wsPending  map[string][][]byte   // wsID → frames arriving before WS_OPEN completes
+}
+
+type wsSession struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
 }
 
 // Run dials the relay and serves forwarded requests until ctx is cancelled,
@@ -273,8 +392,106 @@ func (d *Dialer) once(ctx context.Context) error {
 		if json.Unmarshal(raw, &req) != nil {
 			continue
 		}
+		if req.Method == "WS_OPEN" || req.Method == "WS_FRAME" || req.Method == "WS_CLOSE" {
+			go d.serveWS(conn, req)
+			continue
+		}
 		go d.serve(conn, req)
 	}
+}
+
+// serveWS handles one WS tunnel control message from the relay.
+func (d *Dialer) serveWS(conn *websocket.Conn, req reqMsg) {
+	switch req.Method {
+	case "WS_OPEN":
+		if d.LocalAddr == "" {
+			d.sendWSEvent(conn, req.ID, "ws_close", nil)
+			return
+		}
+		wsURL := "ws://" + d.LocalAddr + req.Path
+		hdr := http.Header{}
+		for k, v := range req.Header {
+			hdr.Set(k, v)
+		}
+		local, _, err := websocket.DefaultDialer.Dial(wsURL, hdr)
+		if err != nil {
+			if d.Log != nil {
+				d.Log.Printf("relay ws tunnel: dial local %s: %v", wsURL, err)
+			}
+			d.sendWSEvent(conn, req.ID, "ws_close", nil)
+			return
+		}
+		sess := &wsSession{conn: local}
+		d.mu.Lock()
+		if d.wsSessions == nil {
+			d.wsSessions = map[string]*wsSession{}
+		}
+		if d.wsPending == nil {
+			d.wsPending = map[string][][]byte{}
+		}
+		d.wsSessions[req.ID] = sess
+		pending := d.wsPending[req.ID]
+		delete(d.wsPending, req.ID)
+		d.mu.Unlock()
+		// Flush frames that arrived before the local WS was ready (race on
+		// reconnect: phone may send immediately after the relay accepts).
+		for _, early := range pending {
+			sess.mu.Lock()
+			_ = sess.conn.WriteMessage(websocket.TextMessage, early)
+			sess.mu.Unlock()
+		}
+		d.sendWSEvent(conn, req.ID, "ws_open", nil)
+		// local hub → relay (frames)
+		for {
+			_, data, err := local.ReadMessage()
+			if err != nil {
+				break
+			}
+			d.sendWSEvent(conn, req.ID, "ws_frame", data)
+		}
+		d.sendWSEvent(conn, req.ID, "ws_close", nil)
+		d.mu.Lock()
+		delete(d.wsSessions, req.ID)
+		d.mu.Unlock()
+		_ = local.Close()
+	case "WS_FRAME":
+		data, _ := base64.StdEncoding.DecodeString(req.Body)
+		d.mu.Lock()
+		sess := d.wsSessions[req.ID]
+		if sess == nil {
+			// Buffer early frames until WS_OPEN finishes dialing the local hub.
+			if d.wsPending == nil {
+				d.wsPending = map[string][][]byte{}
+			}
+			d.wsPending[req.ID] = append(d.wsPending[req.ID], data)
+			d.mu.Unlock()
+		} else {
+			// Release d.mu before taking sess.mu to keep lock order consistent
+			// with WS_OPEN's flush (which takes sess.mu after releasing d.mu).
+			sess.mu.Lock()
+			d.mu.Unlock()
+			_ = sess.conn.WriteMessage(websocket.TextMessage, data)
+			sess.mu.Unlock()
+		}
+	case "WS_CLOSE":
+		d.mu.Lock()
+		sess := d.wsSessions[req.ID]
+		delete(d.wsSessions, req.ID)
+		delete(d.wsPending, req.ID)
+		d.mu.Unlock()
+		if sess != nil {
+			_ = sess.conn.Close()
+		}
+	}
+}
+
+// sendWSEvent writes one WS tunnel response frame on the shared hub WS.
+func (d *Dialer) sendWSEvent(conn *websocket.Conn, id, kind string, data []byte) {
+	resp := respMsg{ID: id, Kind: kind, Body: base64.StdEncoding.EncodeToString(data)}
+	out, _ := json.Marshal(resp)
+	d.mu.Lock()
+	_ = conn.WriteMessage(websocket.TextMessage, out)
+	d.mu.Unlock()
 }
 
 // serve executes one forwarded request against the local handler and writes

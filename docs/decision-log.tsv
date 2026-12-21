@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-21T20:12:48+08:00	Gate0	实施范围=PRD 全部 10 条（P0×3/P1×5/P2×2，含 DB 迁移），N-1..N-5 不实施	用户卡片 scope 答复「全部 10 条」	ask_user 返回 m00948	confirmed
+2026-12-21T20:15:57+08:00	Gate1	手机接入方案=adb reverse tcp:8799，daemon 保持回环绑定不动	WiFi TLS 通道实测 reverse 可用；被跳过的 bind_mode 事项就此消解，零授权需求	pwsh 冒烟输出 m00958（reverse --list 含 tcp:8799）	confirmed
+2026-12-21T20:18:39+08:00	Gate1	APK 形态=瘦客户端（WebView 壳指向 PC daemon），android/ 目录为新增交付物	用户卡片自定义答复「APK还是做瘦客户端」；仓库无 Android 工程须新建	ask_user 返回 m00962	confirmed
+2026-12-21T20:20:47+08:00	Gate2	solution-design.md v0 落盘：D1-D7 技术决策 + A/R1/R2/R3/Verify 阶段 + 风险表	迁移机制（registeredMigrations 0001-0009）、认证无宽限（console_auth.go:162）、测试基建（qa/vibe-trial shims）已查证	docs/solution-design.md	strated-v0
+2026-12-21T20:20:47+08:00	Build	Build=lead 实例；Self-test=委派另一模型实例（agent_route 选型），report-only	vibe-dev-pipeline ③④ 隔离硬规则	本决策记录	planned

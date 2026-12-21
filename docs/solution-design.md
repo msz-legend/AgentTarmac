@@ -73,7 +73,13 @@
   - 冒烟：`adb reverse tcp:8799 tcp:8799` + monkey 启动 → 手机显示现版控制台登录页（「本地控制台登录」弹层 + 顶部磁贴「已接入 Agent 类型 / 已载入事件·环形缓冲上限 2000 条，不含历史」，即 P2-9 ④ 新文案已在真机生效）。
   - 截图：`qa/e2e/.tmp/phasea/login-page.png`（1256×2760）。
   - Phase A+ 追加（用户反馈 2026-12-21）：品牌统一改「AgentTramac」（Web 标题/左上角 brand/通知文案 + APK app_name）；瘦客户端「打开即自动进入」——首次原生弹框或 `am start --es bootstrap_code` 注入一次性引导码（存应用私有 prefs，不走剪贴板），页面加载后轮询登录层自动填码提交（弹层出现时机在 WS unauthorized 之后，单次 onPageFinished 会抢跑 → 轮询 20 次 ×1s），换得的长期 token 存 WebView localStorage，之后每次启动直接进入；引导码烧毁后若自动登录失败（#authError 有字）才清码弹框。证据：`qa/e2e/.tmp/phasea/auto-enter.png`（首次自动进入，AgentTramac 品牌）、`auto-enter-relaunch.png`（引导码已烧毁、无参数二次启动仍直接进入）。
-- R1：提交号 / go test 输出 / P0-1..3 验收逐条结果 ——（待回填）
-- R2：同上 ——（待回填）
-- R3：同上 ——（待回填）
-- Verify：PC+真机点测证据（截图/日志路径）与逐条验收结论 ——（待回填）
+- R1：go test 全绿；提交 bcfa9a6（P0-2 事件流计数口径 + 游标终态）、32a728b（P0-3 localStorage 共享会话 + 轮转宽限）、P0-1 服务端归一化 DTO 已并入早期 P0 切片提交。验收逐条结论见 §6 Verify。
+- R2：go test 全绿；提交 2130c8d（P1-4 状态词典/原始值筛选）、5dd3faa（P1-5 会话事件游标 + 工具入参展开）、b34cdde（P1-6 capabilities 驱动按钮 + 终端错误帧/重试）。
+- R3：go test 全绿；提交 1e1c756（P1-7 推送三态真实 + 通知点击路由）、c255f3b（P1-8 删除确认/撤销/幂等）、59c1fae（P2-9 hash 路由/增量渲染/磁贴文案）、cd3d306（P2-10 字段级校验/错误码 i18n）。
+- Verify（真机侧，2026-12-21，OPPO PKB110，daemon 127.0.0.1:8798 独立验收实例 + `adb reverse tcp:8799 tcp:8798`）：
+  - 自动进入三态：错码 `1111-2222` → 仅提交一次，原生弹框「自动登录未成功：invalid bootstrap code…」，不触发服务端 5 次防爆破锁（修复前会循环重试直至「登录尝试过多，请在 863 秒后重试」）→ `qa/e2e/.tmp/verifyphone/badcode2.png`；正确码 `6666-5555` → 自动进入全局态势（`goodcode.png`）；force-stop 后无参数重启 → 直接进入（localStorage 长期 token）。
+  - P0-1 放行卡片（假 ACP agent `qa/fake-agent.mjs medium`，注入 `session/prompt` 触发）：完整命令代码块 `cargo build --release`、medium 徽标、会话/路径/查看会话、用户问题、近期会话、权限选项 chips、1-4 决策按钮与决策说明 → `desk-card.png`；点「1 放行一次」→ 服务端 outcome=approved、假 agent 收到 proceed_once、回合 end_turn；随后放行台空态「放行队列已清空 · 新请求会即时出现在这里」+ 待放行徽标归零 → `desk-empty.png`。证据：`qa/e2e/.tmp/verifyphone/desk-card2.png`、`desk-decided.png`。
+  - P2-9 磁贴与快捷键文案真机核对（「已接入 Agent 类型 4 · Claude Code · Codex · OpenCode · hermes」「已载入事件·环形缓冲上限 2000 条，不含历史」；放行台提示「↑/k 上一条、↓/j 下一条、1 放行一次、2 会话内放行、3 永久放行、4 拒绝」，与实际按键行为一致）→ `goodcode.png`、`desk-card2.png`。
+  - 提交：564b5af（自动进入单次提交修复 + extractJsErr 转义修复）。
+  - 范围外发现（不修，记录）：connector WS 重连会重放未确认的 Hub→agent 请求，导致 session/new 重放 409 与 session/prompt 重放产生重复权限请求（连接器日志 `hub registration … 409: session fake-sess-1 already exists` + 第二条 pending pr_4c7148862b0aa1d6）；建议后续给重放加 requestId 去重。
+- Verify（PC 侧，2026-12-22 00:00–00:45，Playwright headless chromium，daemon 127.0.0.1:8799 验收实例）：10 条逐条验收 **PASS 6 · PARTIAL 3 · FAIL 0**，另发现 4 个回归缺陷（P0-2 全量终态缺失、P2-9 F5 深链回退 #board、P1-4 状态 pill 语言切换失效、P2-10 对象形态错误占位符），修复于 e6cf24e；01:13 复验 **4/4 PASS**（事件流按钮到达「已全部加载」disabled 终态、#desk/#sessions 深链 reload 后视图+选中恢复、en/ja pill 无中文残留、friendlyError 对象形态输出 JSON）。3 个待确认项：P0-3 轮转 60s 宽限（无 UI 入口构造）、P1-5 多页游标（fake 数据量不足）、P1-6 活体终端连接（fake agent 不支持终端协议，环境限制）。逐条结论与证据截图：`qa/e2e/.tmp/verify/VERIFY-REPORT.md`（.tmp 不入库，见报告「复现与脚本索引」）。

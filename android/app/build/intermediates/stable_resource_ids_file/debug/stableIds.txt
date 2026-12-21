@@ -1,5 +1,0 @@
-com.agenttarmac.console:xml/network_security_config = 0x7f050000
-com.agenttarmac.console:mipmap/ic_launcher = 0x7f030000
-com.agenttarmac.console:string/app_name = 0x7f040000
-com.agenttarmac.console:drawable/ic_fg = 0x7f020000
-com.agenttarmac.console:color/ic_bg = 0x7f010000

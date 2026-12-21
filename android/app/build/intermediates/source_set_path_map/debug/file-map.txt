@@ -1,7 +1,0 @@
-com.agenttarmac.console.app-pngs-0 D:\DevTools\AgentHub\android\app\build\generated\res\pngs\debug
-com.agenttarmac.console.app-resValues-1 D:\DevTools\AgentHub\android\app\build\generated\res\resValues\debug
-com.agenttarmac.console.app-packageDebugResources-2 D:\DevTools\AgentHub\android\app\build\intermediates\incremental\debug\packageDebugResources\merged.dir
-com.agenttarmac.console.app-packageDebugResources-3 D:\DevTools\AgentHub\android\app\build\intermediates\incremental\debug\packageDebugResources\stripped.dir
-com.agenttarmac.console.app-merged_res-4 D:\DevTools\AgentHub\android\app\build\intermediates\merged_res\debug
-com.agenttarmac.console.app-debug-5 D:\DevTools\AgentHub\android\app\src\debug\res
-com.agenttarmac.console.app-main-6 D:\DevTools\AgentHub\android\app\src\main\res

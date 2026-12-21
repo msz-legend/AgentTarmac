@@ -868,6 +868,20 @@ const ROWS = [
 ["未支持","Unsupported","非対応"],
 ["未授权","Not allowed","未許可"],
 ["已开启","On","有効"],
+["未开启","Off","未設定"],
+["重试","Retry","再試行"],
+["重试推送注册","Retry push registration","プッシュ登録を再試行"],
+["SW 注册失败","Service-worker registration failed","SW 登録に失敗しました"],
+["推送订阅失败","Push subscription failed","プッシュ購読に失敗しました"],
+["服务端未登记订阅","Server did not record the subscription","サーバーに購読が未登録"],
+["部分成功","Partial","部分成功"],
+["SW 已订阅","SW subscribed","SW 購読済み"],
+["后台推送已开启（SW 已订阅）","Background push enabled (SW subscribed)","バックグラウンドプッシュ有効（SW 購読済み）"],
+["后台推送不可用（缺少 VAPID 公钥或 SW 支持）","Background push unavailable (missing VAPID key or SW support)","バックグラウンドプッシュ不可（VAPID 鍵または SW 非対応）"],
+["权限已授予，但服务端未登记订阅","Permission granted, but the server did not record the subscription","権限は付与済みだがサーバー未登録"],
+["该放行请求已处理，可在事件流中查看结果","That approval was already handled — see the event stream","この承認は処理済みです — イベントストリームで確認できます"],
+["该任务已不在列表中","That task is no longer in the list","そのタスクは一覧にありません"],
+["该会话已不在列表中","That session is no longer in the list","そのセッションは一覧にありません"],
 ["已拒绝","Blocked","拒否"],
 ["开","On","オン"],
 ["关","Off","オフ"],
@@ -1670,7 +1684,7 @@ function taskRowHTML(task){
   const ansLine = (ans && (st === "finished" || st === "failed")) ? `
       <div class="t2" style="color:var(--fg)" title="${esc(ans)}">↳ ${esc(ans.replace(/\s+/g, " ").slice(0, 140))}${ans.length > 140 ? "…" : ""}</div>` : "";
   return `
-  <div class="row">
+  <div class="row" data-task-id="${esc(task.id)}">
     <div class="grow">
       <div class="t1" title="${esc(task.id)}">${esc(shortId(task.id))}${task.prompt ? " · " + esc(Array.from(String(task.prompt)).slice(0, 60).join("") + (Array.from(String(task.prompt)).length > 60 ? "…" : "")) : ""}</div>
       <div class="t2">${esc(label(task.agentKind))} · ${esc(task.cwd||"")}${(task.error && (st === "failed" || st === "cancelled")) ? " · " + esc(task.error) : ""}</div>
@@ -2115,7 +2129,9 @@ function refreshEventSessionFilter(){
   const sel = $("#eventSessionFilter");
   if (!sel) return;
   const ids = new Set([...S.sessions.map(s => s.id), ...S.events.map(e => e.session_id).filter(Boolean)]);
-  const current = sel.value || "all";
+  // P1-7: a programmatic filter (notification click → 事件流) must survive
+  // the rebuild even before its <option> exists.
+  const current = (S.eventFilterSession && S.eventFilterSession !== "all") ? S.eventFilterSession : (sel.value || "all");
   sel.innerHTML = `<option value="all" data-i18n="event.allSessions">${esc(t("全部会话"))}</option>` +
     [...ids].map(id => `<option value="${esc(id)}">${esc(id)}</option>`).join("");
   sel.value = ids.has(current) ? current : "all";
@@ -2327,7 +2343,11 @@ function renderNotify(){
     : perm === "granted" ? t("已开启")
     : perm === "denied" ? t("已拒绝") : t("未授权");
   if (enableBtn){
-    enableBtn.disabled = !gate || perm === "granted" || perm === "denied";
+    // P1-7: with a partial push failure the button doubles as 重试.
+    const pushAllOk = S.pushSteps && S.pushSteps.sw === "ok" && S.pushSteps.subscribe === "ok" && S.pushSteps.server === "ok";
+    const pushPending = S.pushSupported && perm === "granted" && !pushAllOk;
+    enableBtn.disabled = !gate || perm === "denied" || (perm === "granted" && !pushPending);
+    enableBtn.textContent = pushPending ? t("重试推送注册") : t("启用通知");
     enableBtn.title = !gate ? t("未支持") : "";
   }
   const taskOn = lsGet("tarmac.notifyTask", "0") === "1";
@@ -2339,9 +2359,19 @@ function renderNotify(){
   }
   const pushEl = $("#cfgNotifyPush");
   if (pushEl){
+    // P1-7: the push row tells the truth per step. Never claim subscribed
+    // unless SW + subscribe + server registration all succeeded.
     if (S.pushSupported === null) pushEl.textContent = t("未知");
     else if (!S.pushSupported) pushEl.textContent = t("未支持");
-    else pushEl.textContent = t("已开启") + " · " + (lsGet("tarmac.notifyDesktop","0") === "1" ? "SW" : "tab");
+    else if (S.pushSteps && S.pushSteps.sw === "ok" && S.pushSteps.subscribe === "ok" && S.pushSteps.server === "ok")
+      pushEl.textContent = t("已开启") + " · " + t("SW 已订阅");
+    else if (S.pushSteps){
+      const bp = S.pushSteps.sw !== "ok" ? t("SW 注册失败")
+        : S.pushSteps.subscribe !== "ok" ? t("推送订阅失败")
+        : t("服务端未登记订阅");
+      pushEl.textContent = t("部分成功") + " · " + bp + " · " + t("重试");
+    }
+    else pushEl.textContent = t("未开启") + " · " + t("浏览器通知");
   }
   const fei = $("#cfgNotifyFeishu");
   if (fei){
@@ -2409,8 +2439,79 @@ function maybeNotify(e){
       tag: "agenthub:" + type + ":" + sid + ":" + rid,
       renotify: true,
     });
-    n.onclick = () => { try { window.focus(); } catch(err){} setView("desk"); };
+    // P1-7 acceptance #3/#4: the click routes to the concrete target; when
+    // the target is gone (handled/deleted) say so and land on the list.
+    n.onclick = () => { try { window.focus(); } catch(err){} routeNotification(type, p, sid, rid); };
   } catch(err){ /* a broken notification API must never break event rendering */ }
+}
+
+// routeNotification implements PRD P1-7 acceptance #3/#4: a desktop
+// notification click lands on the concrete target (approval card, task row,
+// expanded session, filtered event stream) — never on a generic tab. When
+// the target no longer exists (request already handled, task deleted) it
+// says so in a toast and falls back to the list view.
+function routeNotification(type, p, sid, rid){
+  if (type === "permission_request"){
+    setView("desk");
+    if (S.pending && S.pending.has(rid)){
+      S.selected = rid;
+      renderApprovals();
+    } else {
+      toast(t("该放行请求已处理，可在事件流中查看结果"));
+    }
+    return;
+  }
+  if (type === "finished" || type === "task finished"){
+    setView("tasks");
+    S.taskFilter = "all";
+    const tid = p && p.task_id;
+    renderTasks();
+    if (tid) flashRow('#taskBody .row[data-task-id="' + CSS.escape(tid) + '"]',
+      () => toast(t("该任务已不在列表中")));
+    return;
+  }
+  if (type === "failed" || type === "dead"){
+    setView("sessions");
+    openSessionDetail(sid, () => toast(t("该会话已不在列表中")));
+    return;
+  }
+  // errors and anything else → the event stream filtered to this session.
+  setView("events");
+  if (sid){
+    S.eventFilterSession = sid;
+    refreshEventSessionFilter();
+    loadEventHistory(true);
+  }
+}
+
+// openSessionDetail expands a session row and flashes it (shared with the
+// approval-bar openSession entry point).
+function openSessionDetail(sid, missing){
+  if (!S.sessions.some(s => s.id === sid)){
+    refreshSessions().then(() => {
+      if (!S.sessions.some(s => s.id === sid)){ if (missing) missing(); renderSessions(); return; }
+      openSessionDetail(sid, missing);
+    });
+    return;
+  }
+  S.openSession = sid;
+  fetchToolCalls(sid).then(renderSessions);
+  fetchSessionEvents(sid).then(renderSessions);
+  renderSessions();
+  flashRow('#sessionBody .row[data-id="' + CSS.escape(sid) + '"]');
+}
+
+// flashRow scrolls a row into view and plays the existing .flash animation.
+function flashRow(sel, missing){
+  setTimeout(() => {
+    const row = document.querySelector(sel);
+    if (!row){ if (missing) missing(); return; }
+    row.scrollIntoView({block:"center", behavior:"smooth"});
+    row.classList.remove("flash");
+    void row.offsetWidth;
+    row.classList.add("flash");
+    setTimeout(() => row.classList.remove("flash"), 1700);
+  }, 90);
 }
 
 async function loadNotifyStatus(){
@@ -2644,21 +2745,8 @@ document.addEventListener("click", e => {
   if (a === "openSession"){
     // 放行条 → 会话视图跳转入口 (PRD F8: 三处入口之一)
     const sid = e.target.closest("[data-action]").dataset.id;
-    S.openSession = sid;
-    fetchToolCalls(sid).then(renderSessions);
-    fetchSessionEvents(sid).then(renderSessions);
     setView("sessions");
-    // The target row must be visibly located, not just switch tabs.
-    setTimeout(() => {
-      const row = document.querySelector('#sessionBody .row[data-id="' + CSS.escape(sid) + '"]');
-      if (row){
-        row.scrollIntoView({block:"center", behavior:"smooth"});
-        row.classList.remove("flash");
-        void row.offsetWidth;
-        row.classList.add("flash");
-        setTimeout(() => row.classList.remove("flash"), 1700);
-      }
-    }, 90);
+    openSessionDetail(sid);
   }
   if (a === "copyId"){
     const el = e.target.closest('[data-action="copyId"]');
@@ -2699,19 +2787,7 @@ $("#btnNotifyEnable").addEventListener("click", () => {
   const apply = async perm => {
     if (perm === "granted"){
       lsSet("tarmac.notifyDesktop", "1");
-      // PRD F9/M1.5: Service Worker + Web Push keeps notifications alive
-      // when every Hub tab is closed.
-      try {
-        if (S.pushSupported && S.vapidPublicKey && "serviceWorker" in navigator){
-          const reg = await navigator.serviceWorker.register("/sw.js");
-          const sub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlB64ToUint8Array(S.vapidPublicKey),
-          });
-          await api("/api/push/subscribe", {method:"POST", body: JSON.stringify(sub.toJSON())});
-        }
-      } catch(e){ /* push failures must not block desktop notifications */ }
-      toast(t("桌面通知已开启"));
+      await enableDesktopPush(); // P1-7: three steps, each result recorded
     }
     else { lsSet("tarmac.notifyDesktop", "0"); toast(t("桌面通知未获授权")); }
     renderNotify();
@@ -2727,6 +2803,49 @@ $("#btnNotifyEnable").addEventListener("click", () => {
   if (ret && typeof ret.then === "function") ret.then(p => apply(p)).catch(() => apply("denied"));
   else apply(ret || "denied");
 });
+
+// enableDesktopPush runs the three-step background-push chain and records
+// every step's result (P1-7 acceptance #1): SW register → pushManager
+// subscribe → server registration. All three must succeed for the settings
+// row to claim 已开启 · SW 已订阅; a partial failure names the exact
+// breakpoint and leaves 重试 to the same button.
+async function enableDesktopPush(){
+  S.pushSteps = { sw: "pending", subscribe: "pending", server: "pending" };
+  if (!(S.pushSupported && S.vapidPublicKey && "serviceWorker" in navigator)){
+    S.pushSteps = { sw: "fail", subscribe: "fail", server: "fail" };
+    toast(t("后台推送不可用（缺少 VAPID 公钥或 SW 支持）"));
+    renderNotify();
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register("/sw.js");
+    S.pushSteps.sw = "ok";
+  } catch(e){
+    S.pushSteps.sw = "fail";
+    toast(t("SW 注册失败") + ": " + (e && e.message || e));
+    renderNotify(); return;
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlB64ToUint8Array(S.vapidPublicKey),
+    });
+    S.pushSteps.subscribe = "ok";
+    try {
+      await api("/api/push/subscribe", {method:"POST", body: JSON.stringify(sub.toJSON())});
+      S.pushSteps.server = "ok";
+      toast(t("后台推送已开启（SW 已订阅）"));
+    } catch(e){
+      S.pushSteps.server = "fail";
+      toast(t("权限已授予，但服务端未登记订阅") + " · " + t("重试"));
+    }
+  } catch(e){
+    S.pushSteps.subscribe = "fail";
+    toast(t("推送订阅失败") + ": " + (e && e.message || e));
+  }
+  renderNotify();
+}
 $("#btnNotifyTask").addEventListener("click", () => {
   const on = lsGet("tarmac.notifyTask", "0") === "1";
   lsSet("tarmac.notifyTask", on ? "0" : "1");

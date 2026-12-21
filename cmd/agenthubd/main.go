@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -79,6 +80,11 @@ func main() {
 	}
 	logger.Printf("Web console bootstrap code (one-time): %s", srv.BootstrapCode())
 	srv.SetRetention(parseDays(*retentionDays))
+	// Phone thin-client pairing (P1): stable hubID + long-lived pairing secret
+	// persisted in <data>. The relay URL's hub id is normalized to this stable
+	// identity so the QR entry and the relay registration agree.
+	srv.SetPairingStore(*data)
+	srv.SetEntryURLs(relayBrowserEntry(*relayURL, srv.HubID()), "http://"+*addr+"/")
 
 	// Web Push (PRD F9/M1.5): VAPID keys persist in the data dir so browser
 	// subscriptions stay valid across daemon restarts.
@@ -263,13 +269,14 @@ func main() {
 	// Public relay (PRD D8): Hub dials OUT; off by default (§9 red line 1:
 	// 默认关闭、显式开启).
 	if *relayURL != "" {
-		dialer := &relay.Dialer{RelayURL: *relayURL, Handler: srv.Handler(), Log: logger}
+		dialURL := relayDialURL(*relayURL, srv.HubID())
+		dialer := &relay.Dialer{RelayURL: dialURL, Handler: srv.Handler(), Log: logger}
 		go func() {
 			if err := dialer.Run(ctx); err != nil && ctx.Err() == nil {
 				logger.Printf("relay: %v", err)
 			}
 		}()
-		logger.Printf("relay link enabled: %s", *relayURL)
+		logger.Printf("relay link enabled: %s (hub %s)", dialURL, srv.HubID())
 	}
 
 	errCh := make(chan error, 1)
@@ -298,6 +305,38 @@ func parseDays(s string) int {
 		return 90
 	}
 	return n
+}
+
+// relayDialURL normalizes the hub id in a configured relay URL to the
+// daemon's stable identity, so the QR entry (which uses the stable hubID)
+// reaches the same hub the Dialer registers.
+func relayDialURL(relayURL, hubID string) string {
+	if relayURL == "" || hubID == "" {
+		return relayURL
+	}
+	u, err := url.Parse(relayURL)
+	if err != nil {
+		return relayURL
+	}
+	u.Path = "/relay/hub/" + hubID
+	return u.String()
+}
+
+// relayBrowserEntry derives the browser-facing relay URL from a hub relay
+// URL: wss→https, ws→http, /relay/hub/{id}?token=… → /{hubID}/.
+func relayBrowserEntry(relayURL, hubID string) string {
+	if relayURL == "" || hubID == "" {
+		return ""
+	}
+	u, err := url.Parse(relayURL)
+	if err != nil {
+		return ""
+	}
+	scheme := "https"
+	if u.Scheme == "ws" {
+		scheme = "http"
+	}
+	return scheme + "://" + u.Host + "/" + hubID + "/"
 }
 
 // firstNonEmpty returns the first non-empty string (flag beats env).

@@ -48,6 +48,16 @@ type Server struct {
 	consoleSessions map[string]*consoleSession
 	authThrottles   map[string]*authThrottle
 	authMu          sync.Mutex
+	// Phone thin-client pairing (P1): stable hubID + long-lived pairing secret.
+	// pairingDir/hubID are set once at startup; pairingSecret is the plaintext
+	// held only in memory (disk stores a SHA-256 hash). lastRotatedHash lets a
+	// 401 tell "rebound" from "bad secret".
+	pairingDir      string
+	hubID           string
+	pairingSecret   string
+	relayEntry      string
+	directEntry     string
+	lastRotatedHash string
 	// Idempotency cache for a handful of mutating console endpoints. Keyed by
 	// Idempotency-Key only (never a token); entries expire after 24h.
 	idem   map[string]*idempotencyEntry
@@ -297,8 +307,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 
 	mux.HandleFunc("POST /api/auth/session", s.handleConsoleLogin)
+	mux.HandleFunc("POST /api/auth/pair", s.handlePair) // pairing secret → console session (unauthenticated by design)
 	mux.HandleFunc("POST /api/auth/refresh", s.auth(s.handleConsoleRefresh))
 	mux.HandleFunc("POST /api/auth/logout", s.auth(s.handleConsoleLogout))
+	mux.HandleFunc("GET /api/pairing/qr", s.auth(s.handlePairingQR))
+	mux.HandleFunc("POST /api/pairing/rebind", s.auth(s.handleRebind))
 	mux.HandleFunc("POST /acp/frame", s.auth(s.handleFrame))
 	mux.HandleFunc("POST /api/hook/intake", s.auth(s.handleHookIntake))
 	mux.HandleFunc("POST /api/agent-requests", s.auth(s.handleAgentRequest))

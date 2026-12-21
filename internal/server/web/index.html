@@ -746,6 +746,10 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
     <div class="modal-body" data-i18n="auth.desc">输入 daemon 启动时打印的一次性引导码。长期 token 保存在系统凭据管理器中，不会下发到浏览器。</div>
     <input id="authCode" data-no-i18n type="text" autocomplete="one-time-code" spellcheck="false" placeholder="XXXX-XXXX" aria-label="一次性引导码" />
     <div id="authError" class="auth-error" role="alert"></div>
+    <div id="pairState" class="auth-error" role="status" aria-live="polite" data-no-i18n></div>
+    <div id="pairRetryRow" class="modal-actions hidden" data-no-i18n>
+      <button class="btn primary" id="btnPairRetry" type="button">重试自动配对</button>
+    </div>
     <div class="modal-actions">
       <button class="btn primary" id="btnAuthSubmit" type="submit" data-i18n="auth.submit">进入放行台</button>
     </div>
@@ -777,6 +781,21 @@ const BOOT = window.__TARMAC_BOOT__ || {token:"", version:"", addr:""};
 // sessionStorage keeps legacy-migrated tokens readable once.
 const TOKEN_LSK = "agenthub.token";
 let TOKEN = localStorage.getItem(TOKEN_LSK) || sessionStorage.getItem(TOKEN_LSK) || "";
+// Relay hub prefix: /{hubID}/... when served through a relay, empty on direct
+// desktop connections. All HTTP/WS requests must share this prefix.
+const HUB_PREFIX = location.pathname.match(/^\/([0-9a-fA-F-]{36})\//);
+const BASE = HUB_PREFIX ? "/" + HUB_PREFIX[1] : "";
+function bridgeCall(name){
+  try {
+    const bridge = window.AgentHubBridge;
+    if (!bridge || typeof bridge[name] !== "function") return "";
+    return bridge[name]();
+  } catch(e){ return ""; }
+}
+function pairSecret(){ return String(bridgeCall("getPairSecret") || ""); }
+// Auto pair is single-flight: boot and any in-flight 401 recovery share one
+// attempt, and api() retries the original request at most once.
+let pairPromise = null;
 function persistToken(tok){
   try {
     if (tok){ localStorage.setItem(TOKEN_LSK, tok); sessionStorage.removeItem(TOKEN_LSK); }
@@ -1241,14 +1260,71 @@ const S = {
   bc: null, tabId: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
 };
 
+// pairFailureMessage must be visible and locatable (#authError/#pairState) for
+// screenshot verification of V6 (rebind) and V1/V2 (pair failure/retry).
+function pairFailureMessage(code, raw){
+  if (code === "rebound") return t("已在其他设备重新绑定，请重新扫码");
+  return "自动配对失败：" + (raw || code || "未知错误");
+}
+function showPairNotice(message, retry){
+  showAuth(message);
+  const state = $("#pairState");
+  if (state) state.textContent = message;
+  const row = $("#pairRetryRow");
+  if (row) row.classList.toggle("hidden", !retry);
+}
+function handleRebind(message){
+  bridgeCall("clearSecret");
+  // Show the rebind notice first; defer rescan so the message is readable and
+  // screenshot-verifiable (V6). Native requestRescan replaces the WebView.
+  showPairNotice(message || "已在其他设备重新绑定，请重新扫码", false);
+  setTimeout(() => bridgeCall("requestRescan"), 1800);
+}
+async function tryAutoPair(){
+  if (pairPromise) return pairPromise;
+  pairPromise = (async () => {
+    const secret = pairSecret();
+    if (!secret) return {ok:false, reason:"no_secret"};
+    let r, body = {};
+    try {
+      r = await fetch(BASE + "/api/auth/pair", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({secret})
+      });
+      try { body = await r.json() || {}; } catch(e){}
+    } catch(e){
+      return {ok:false, reason:"network", message:"自动配对失败：" + (e && e.message ? e.message : "网络错误")};
+    }
+    if (!r.ok){
+      if (body.code === "rebound") return {ok:false, reason:"rebound"};
+      return {ok:false, reason:"http", message:pairFailureMessage(body.code || "", body.error || String(r.status))};
+    }
+    if (!body.token) return {ok:false, reason:"http", message:"自动配对失败：服务端未返回 token"};
+    storeSession(body.token);
+    return {ok:true, token:body.token};
+  })();
+  try { return await pairPromise; }
+  finally { pairPromise = null; }
+}
+
 /* ---------- api ---------- */
-async function api(path, opts){
+async function api(path, opts, allowPairRetry){
   const o = Object.assign({headers:{}}, opts||{});
   o.headers["Authorization"] = "Bearer " + TOKEN;
   if (o.idempotencyKey) o.headers["Idempotency-Key"] = o.idempotencyKey;
   if (opts && opts.body && !o.headers["Content-Type"]) o.headers["Content-Type"] = "application/json";
-  const r = await fetch(path, o);
-  if (r.status === 401 && path !== "/api/auth/session" && path !== "/api/auth/refresh") {
+  const r = await fetch(BASE + path, o);
+  // A phone client recovers a revoked daemon session with its long-lived
+  // pairing secret; desktop clients keep the existing bootstrap-code flow.
+  // The allowPairRetry flag bounds recovery to one retry per API call.
+  if (r.status === 401 && !allowPairRetry && path !== "/api/auth/pair" && path !== "/api/auth/session" && path !== "/api/auth/refresh" && pairSecret()) {
+    TOKEN = ""; persistToken(null);
+    dropConsoleSocket();
+    const res = await tryAutoPair();
+    if (res.ok) return api(path, opts, true);
+    if (res.reason === "rebound") handleRebind();
+    else showAuth(res.message || sessionExpiredText());
+  } else if (r.status === 401 && path !== "/api/auth/session" && path !== "/api/auth/refresh") {
     TOKEN = ""; persistToken(null);
     dropConsoleSocket();
     showAuth(sessionExpiredText());
@@ -1352,6 +1428,10 @@ function showAuth(message){
   overlay.classList.remove("hidden");
   const err = $("#authError");
   if (err) err.textContent = message || "";
+  const state = $("#pairState");
+  if (state) state.textContent = message || "";
+  const row = $("#pairRetryRow");
+  if (row) row.classList.add("hidden");
   const input = $("#authCode");
   if (input) setTimeout(() => input.focus(), 30);
 }
@@ -1372,7 +1452,7 @@ function sessionExpiredText(){
   return t("会话已失效：通常是 daemon 重启导致。请在运行 daemon 的终端查看新的引导码后重新登录。");
 }
 async function consoleLogin(code){
-  const r = await fetch("/api/auth/session", {
+  const r = await fetch(BASE + "/api/auth/session", {
     method:"POST", headers:{"Content-Type":"application/json"},
     body:JSON.stringify({code:String(code||"").trim()})
   });
@@ -1399,7 +1479,7 @@ async function renewConsoleSession(){
   if (lockAt && Date.now() - lockAt < 8000) return false;
   localStorage.setItem("agenthub.rotating", String(Date.now()));
   try {
-    const r = await fetch("/api/auth/refresh", {method:"POST", headers:{Authorization:"Bearer " + TOKEN}});
+    const r = await fetch(BASE + "/api/auth/refresh", {method:"POST", headers:{Authorization:"Bearer " + TOKEN}});
     if (r.status === 401){
       TOKEN = ""; persistToken(null);
       dropConsoleSocket();
@@ -1446,7 +1526,7 @@ function friendlyError(err){
 // token; the browser cannot attach Authorization on a plain link click.
 async function downloadExport(sessionId, format){
   try {
-    const r = await fetch("/api/sessions/" + encodeURIComponent(sessionId) + "/export?format=" + encodeURIComponent(format), {
+    const r = await fetch(BASE + "/api/sessions/" + encodeURIComponent(sessionId) + "/export?format=" + encodeURIComponent(format), {
       headers: {Authorization: "Bearer " + TOKEN}
     });
     if (!r.ok) throw new Error("export -> " + r.status);
@@ -1476,7 +1556,7 @@ function dropConsoleSocket(){
 let wsReconnectScheduled = false;
 function connect(){
   if (!TOKEN) return;
-  const url = BOOT.addr || ("ws://" + location.host + "/ws");
+  const url = BASE ? ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + BASE + "/ws") : (BOOT.addr || ("ws://" + location.host + "/ws"));
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   const wasReconnect = S.wsEverConnected;
   const sep = url.includes("?") ? "&" : "?";
@@ -2350,7 +2430,7 @@ async function refreshApprovals(){
 }
 async function downloadApiFile(path, filename){
   try {
-    const r = await fetch(path, {headers: {"Authorization": "Bearer " + TOKEN}});
+    const r = await fetch(BASE + path, {headers: {"Authorization": "Bearer " + TOKEN}});
     if (!r.ok) throw new Error(String(r.status));
     const blob = await r.blob();
     const url = URL.createObjectURL(blob);
@@ -3157,6 +3237,16 @@ async function openFSBrowser(){
   });
 }
 
+$("#btnPairRetry").addEventListener("click", async () => {
+  const btn = $("#btnPairRetry");
+  btn.disabled = true;
+  try {
+    const res = await tryAutoPair();
+    if (res.ok) await initialLoad();
+    else if (res.reason === "rebound") handleRebind();
+    else showPairNotice(res.message || pairFailureMessage("invalid_pairing_secret", ""), true);
+  } finally { btn.disabled = false; }
+});
 $("#authForm").addEventListener("submit", async e => {
   e.preventDefault();
   const btn = $("#btnAuthSubmit");
@@ -3449,7 +3539,7 @@ async function initialLoad(){
     setTermUI(t("连接中…"), "var(--amber)");
     setView("terminal");
     if (fitAddon){ try { fitAddon.fit(); } catch (_) {} }
-    const base = (BOOT.addr || ("ws://" + location.host + "/ws")).replace(/^http/,"ws").replace(/\/ws$/,"");
+    const base = BASE ? ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + BASE) : (BOOT.addr || ("ws://" + location.host + "/ws")).replace(/^http/,"ws").replace(/\/ws$/,"");
     const wsUrl = base + "/api/sessions/" + encodeURIComponent(sessionId) + "/terminal-ws?token=" + encodeURIComponent(TOKEN);
     termWs = new WebSocket(wsUrl);
     termWs.binaryType = "arraybuffer";
@@ -3490,11 +3580,19 @@ async function initialLoad(){
   document.getElementById('btnTermFocus').addEventListener('click', () => { if (term) term.focus(); });
 
 }
-if (TOKEN) {
-  initialLoad();
-} else {
-  showAuth();
+async function boot(){
+  if (TOKEN) {
+    initialLoad();
+  } else if (pairSecret()) {
+    const res = await tryAutoPair();
+    if (res.ok) await initialLoad();
+    else if (res.reason === "rebound") handleRebind();
+    else showPairNotice(res.message || pairFailureMessage("invalid_pairing_secret", ""), true);
+  } else {
+    showAuth();
+  }
 }
+boot();
 // 假活检测需要时钟推进：每 30s 重算状态丸（PRD F4）。
 // P2-9 ③: only the time-dependent regions re-render — a full renderAll here
 // used to wipe focus, open session details and row-flash animations.

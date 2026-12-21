@@ -291,6 +291,8 @@ textarea:focus{outline:none;border-color:var(--amber-dim)}
 .task-filter select,.srow-ctrl select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;font-size:12px}
 .row.flash{animation:rowFlash 1.6s ease-out}
 @keyframes rowFlash{0%,30%{background:rgba(224,164,88,.20)}100%{background:transparent}}
+/* P2-10 ①: field-level validation highlight */
+[aria-invalid="true"]{border-color:var(--red)!important;box-shadow:0 0 0 1px var(--red)}
 button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed}
 
 /* toast */
@@ -895,6 +897,12 @@ const ROWS = [
 ["未配置","Not configured","未設定"],
 ["未知","Unknown","不明"],
 ["请输入新任务内容","Enter a task to continue","再開するタスクを入力してください"],
+["请选择或输入工作目录","Choose or enter a working directory","作業ディレクトリを選択・入力してください"],
+["请输入任务内容","Enter the task text","タスク内容を入力してください"],
+["操作冲突：对象状态已变化，请刷新后重试","Conflict: the object changed — refresh and retry","競合：対象が変更されました。更新して再試行してください"],
+["该会话当前无法打开终端","This session cannot open a terminal right now","このセッションは現在ターミナルを開けません"],
+["分叉副本无法继续","Fork copies cannot continue","フォークコピーは継続できません"],
+["未配置通知通道：请用 -feishu-webhook 或 -wecom-webhook 参数启动 daemon 后重试","No notification channel: start the daemon with -feishu-webhook or -wecom-webhook and retry","通知チャネル未設定：-feishu-webhook または -wecom-webhook 付きで daemon を起動して再試行"],
 ["已提交，等待 Agent 响应","Submitted — waiting for the agent","送信しました。Agent の応答を待っています"],
 ["飞书测试消息已发送","Feishu test message sent","Feishu テストメッセージを送信しました"],
 ["桌面通知已开启","Desktop notifications on","デスクトップ通知を有効にしました"],
@@ -1241,6 +1249,7 @@ async function api(path, opts){
     const err = new Error(msg);
     err.status = r.status;
     err.body = body;
+    err.code = (body && body.code) || ""; // P2-10 ③: localize by code
     throw err;
   }
   return r.json();
@@ -1404,8 +1413,15 @@ function restartRenewalTimer(){
 // messages instead of leaking raw English into the console (PM-REVIEW P1-9).
 function friendlyError(err){
   const raw = String((err && err.message) || err || "");
+  // P2-10 ③: stable server codes localize before any prose matching.
+  const code = (err && err.code) || "";
+  if (code === "conflict" || code === "rule_exists") return t("操作冲突：对象状态已变化，请刷新后重试") + "（" + raw + "）";
+  if (code === "terminal_unavailable") return t("该会话当前无法打开终端") + "：" + raw;
+  if (code === "fork_not_continuable") return t("分叉副本无法继续") + "：" + raw;
   if (/CLI not found in PATH/i.test(raw)) return t("未找到 CLI：请安装对应 Agent 命令行工具并加入 PATH") + "（" + raw + "）";
-  if (/no webhook notifier configured/i.test(raw)) return t("尚未配置通知通道：请在设置中配置飞书或企业微信 webhook");
+  // P2-10 ②: name the actual startup flags — the settings page has no
+  // webhook entry, so pointing there was a dead end.
+  if (/no webhook notifier configured/i.test(raw)) return t("未配置通知通道：请用 -feishu-webhook 或 -wecom-webhook 参数启动 daemon 后重试") + "（README · 通知配置）";
   if (/too many login attempts/i.test(raw)) return t("登录尝试过多，请稍后再试");
   return raw;
 }
@@ -2904,16 +2920,29 @@ $("#btnNotifyTask").addEventListener("click", () => {
 $("#btnNotifyTest").addEventListener("click", testNotify);
 $("#btnTaskDispatch").addEventListener("click", async () => {
   const kind = $("#task-kind").value;
-  const cwd = $("#task-cwd").value.trim();
-  const prompt = $("#task-prompt").value.trim();
-  if (!cwd || !prompt){ toast(t("请输入新任务内容")); return; }
+  const cwdEl = $("#task-cwd"), promptEl = $("#task-prompt");
+  const cwd = cwdEl.value.trim();
+  const prompt = promptEl.value.trim();
+  // P2-10 acceptance #1: field-level validation — highlight and focus the
+  // first missing field instead of one generic toast.
+  const missing = [];
+  if (!cwd) missing.push(cwdEl);
+  if (!prompt) missing.push(promptEl);
+  if (missing.length){
+    missing.forEach(el => el.setAttribute("aria-invalid", "true"));
+    missing[0].focus();
+    toast(missing.length === 2 ? t("请输入新任务内容")
+      : (missing[0] === cwdEl ? t("请选择或输入工作目录") : t("请输入任务内容")));
+    return;
+  }
   const btn = $("#btnTaskDispatch");
   btn.disabled = true;
   try {
     await api("/api/tasks", {method:"POST", body: JSON.stringify({agentKind: kind, cwd, prompt}),
       idempotencyKey: "task-dispatch-" + crypto.randomUUID()});
     toast(t("任务已入队"));
-    $("#task-prompt").value = "";
+    promptEl.value = "";
+    cwdEl.removeAttribute("aria-invalid"); promptEl.removeAttribute("aria-invalid");
     // 记住本次工作目录并刷新最近下拉（失败不阻塞派发）。
     try {
       await api("/api/fs/recent", {method:"POST", body: JSON.stringify({path: cwd})});
@@ -2923,6 +2952,11 @@ $("#btnTaskDispatch").addEventListener("click", async () => {
     refreshTasks();
   } catch(e){ toast(friendlyError(e)); }
   finally { btn.disabled = false; }
+});
+// P2-10 ①: a typed character clears the field-level highlight.
+["#task-cwd","#task-prompt"].forEach(sel => {
+  const el = $(sel);
+  if (el) el.addEventListener("input", () => el.removeAttribute("aria-invalid"));
 });
 
 /* ---------- 工作目录：PC 原生选取框 + Web <input webkitdirectory> 降级 ---------- */

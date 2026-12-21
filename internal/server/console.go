@@ -234,11 +234,11 @@ func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRestoreRule(w http.ResponseWriter, r *http.Request) {
 	var in ruleView
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		writeErrorC(w, http.StatusBadRequest, "invalid_body", "invalid body: "+err.Error())
 		return
 	}
 	if in.ID == "" || in.Tool == "" || in.Effect == "" {
-		writeError(w, http.StatusBadRequest, "id, tool and effect are required")
+		writeErrorC(w, http.StatusBadRequest, "invalid_rule", "id, tool and effect are required")
 		return
 	}
 	scope := in.Scope
@@ -262,7 +262,7 @@ func (s *Server) handleRestoreRule(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:   now,
 	}
 	if err := s.store.AddRule(r.Context(), rule); err != nil {
-		writeError(w, http.StatusConflict, "restore failed (id may already exist): "+err.Error())
+		writeErrorC(w, http.StatusConflict, "rule_exists", "restore failed (id may already exist): "+err.Error())
 		return
 	}
 	s.broadcastChange("rules.changed", rule.ID)
@@ -460,7 +460,7 @@ func (s *Server) handleSessionTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if why, bad := terminalUnavailable(sess); bad {
-		writeError(w, http.StatusConflict, why)
+		writeErrorC(w, http.StatusConflict, "terminal_unavailable", why)
 		return
 	}
 	// R8: native resume targets the agent's own session id (agentSessionId,
@@ -694,7 +694,7 @@ func (s *Server) handleSessionContinue(w http.ResponseWriter, r *http.Request) {
 	// A fork has no agent behind it — continuing one used to redispatch a
 	// task with a ghost parent (vibe-trial B8).
 	if sess.Origin == "fork" {
-		writeError(w, http.StatusConflict, "分叉副本没有接入的 agent，无法继续；请对父会话继续或直接派发新任务")
+		writeErrorC(w, http.StatusConflict, "fork_not_continuable", "分叉副本没有接入的 agent，无法继续；请对父会话继续或直接派发新任务")
 		return
 	}
 	if sess.Origin == acpclient.OriginManaged {

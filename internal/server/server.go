@@ -938,6 +938,12 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
 }
 
+// writeErrorC is writeError with a stable machine code (PRD P2-10 ③): the
+// console localizes by code instead of pattern-matching English prose.
+func writeErrorC(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{"error": msg, "code": code})
+}
+
 // writeBridgeError maps adapter/bridge errors onto HTTP statuses.
 func writeBridgeError(w http.ResponseWriter, err error) {
 	var undeducible *acpclient.UndeducibleRequestError

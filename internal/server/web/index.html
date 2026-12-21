@@ -553,6 +553,8 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
             <select id="eventSessionFilter" aria-label="筛选事件会话"><option value="all" data-i18n="event.allSessions">全部会话</option></select>
             <button class="btn" id="btnEventsCsv" data-i18n="event.csv">导出 CSV</button>
             <button class="btn" id="btnTimelineHistory" data-i18n="stream.history">加载历史</button>
+            <button class="btn" id="btnTimelineReset" data-i18n="event.reset">清空并回到最新</button>
+            <span class="sub" id="eventLoadCount" style="align-self:center;white-space:nowrap"></span>
           </div>
         </div>
         <div class="panel"><div class="panel-body" id="timeline"><div class="empty" data-i18n="empty.none">暂无数据</div></div></div>
@@ -904,6 +906,12 @@ const ROWS = [
 ["访问 token 已复制","Access token copied","アクセス トークンをコピーしました"],
 ["复制失败，请手动选择","Copy failed — select it manually","コピーできませんでした — 手動で選択してください"],
 ["已导出","Exported","エクスポートしました"],
+["已导出已加载 N 条","Exported N loaded events","読み込み済み N 件をエクスポートしました"],
+["已载入 N 条（上限 2000）","Loaded N events (cap 2000)","読み込み済み N 件（上限 2000）"],
+["事件缓冲已达上限，更早的实时事件被丢弃","Event buffer cap reached — older live events are dropped","イベントバッファが上限に達し、古いライブイベントは削除されました"],
+["已全部加载","All loaded","すべて読み込み済み"],
+["清空并回到最新","Clear & back to latest","クリアして最新へ"],
+["已回到最新事件","Timeline cleared — latest events shown","タイムラインをクリアし最新を表示しています"],
 ["导出 JSON","Export JSON","JSON をエクスポート"],
 ["导出 Markdown","Export Markdown","Markdown をエクスポート"],
 ["通知测试已发送","Test notification sent","テスト通知を送信しました"],
@@ -980,6 +988,7 @@ const KV = {
     "task.queued":"Queued","task.running":"Running","task.finished":"Finished","task.failed":"Failed","task.cancelled":"Cancelled","task.refresh":"Refresh",
     "stream.history":"Load history","term.hint":"Only claude_code / codex sessions work here; attach a session first if the list is empty.",
     "event.all":"All types","event.allSessions":"All sessions","event.task":"Task","event.status":"Status","event.toolCall":"Tool call","event.toolResult":"Tool result","event.permissionRequest":"Permission request","event.permissionResolved":"Permission decision","event.error":"Error","event.csv":"Export CSV","event.loadMore":"Load more","event.loadedMore":"More history loaded",
+    "event.allLoaded":"All loaded","event.loadedN":"Loaded N events","event.cap2000":"Event buffer cap (2000) reached; older live events are dropped — use Load history to page the durable audit.","event.exportN":"Exported N loaded events","event.reset":"Clear & back to latest","event.resetDone":"Timeline cleared — showing the latest events",
     "rule.allScopes":"All scopes","rule.session":"Session","rule.always":"Always","rule.export":"Export rules","rule.panel":"Rules",
     "memory.export":"Export memory","memory.panel":"Approval memory","audit.panel":"Approval audit",
     "fs.title":"Choose working directory","fs.up":"Up","fs.choose":"Use this folder","fs.empty":"(no subfolders)",
@@ -1025,6 +1034,7 @@ const KV = {
     "task.queued":"待機中","task.running":"実行中","task.finished":"完了","task.failed":"失敗","task.cancelled":"キャンセル","task.refresh":"更新",
     "stream.history":"履歴を読み込む","term.hint":"claude_code / codex セッションのみ対応。リストが空なら先にセッションをアタッチしてください。",
     "event.all":"すべての種類","event.allSessions":"すべてのセッション","event.task":"タスク","event.status":"状態","event.toolCall":"ツール呼び出し","event.toolResult":"ツール結果","event.permissionRequest":"権限リクエスト","event.permissionResolved":"権限決定","event.error":"エラー","event.csv":"CSV をエクスポート","event.loadMore":"さらに読み込む","event.loadedMore":"履歴をさらに読み込みました",
+    "event.allLoaded":"すべて読み込み済み","event.loadedN":"読み込み済み N 件","event.cap2000":"イベントバッファ上限（2000）に到達 — ライブの古いイベントは削除されます。永続監査は「履歴を読み込む」でページングしてください。","event.exportN":"読み込み済み N 件をエクスポートしました","event.reset":"クリアして最新へ","event.resetDone":"タイムラインをクリア — 最新イベントを表示中",
     "rule.allScopes":"すべての範囲","rule.session":"セッション","rule.always":"常に","rule.export":"ルールをエクスポート","rule.panel":"ルール",
     "memory.export":"メモリをエクスポート","memory.panel":"承認メモリ","audit.panel":"承認監査",
     "fs.title":"作業ディレクトリを選択","fs.up":"上位","fs.choose":"このフォルダーを使う","fs.empty":"(サブフォルダーなし)",
@@ -1442,7 +1452,12 @@ function onEvent(e, replay){
   if (key) S.seenEventKeys.add(key);
   e._ts = Date.parse(e.ts) || Date.now();
   S.events.push(e);
-  if (S.events.length > 2000) S.events = S.events.slice(-2000);
+  if (S.events.length > 2000){
+    S.events = S.events.slice(-2000);
+    // P0-2 acceptance #3: the cap is visible, not silent.
+    renderTimeline();
+    toast(t("事件缓冲已达上限，更早的实时事件被丢弃"));
+  }
 
   if (e.type === "permission_request"){
     const p = e.payload || {};
@@ -1951,7 +1966,12 @@ function renderTimeline(){
   const b = $("#timeline");
   const events = filteredEvents();
   if (!events.length){ b.innerHTML = `<div class="empty">${esc(t("暂无数据"))}</div>`; return; }
-  b.innerHTML = events.slice(-300).reverse().map(evHTML).join("");
+  // P0-2: render the whole loaded set (oldest first) — no slice(-300) window
+  // hiding fetched history. content-visibility keeps large lists cheap.
+  b.innerHTML = events.map(evHTML).join("");
+  const cap = S.events.length >= 2000;
+  const cnt = $("#eventLoadCount");
+  if (cnt) cnt.textContent = t("已载入 N 条（上限 2000）").replace("N", S.events.length) + (cap ? " · " + t("事件缓冲已达上限，更早的实时事件被丢弃") : "");
 }
 
 function refreshEventSessionFilter(){
@@ -1989,8 +2009,11 @@ async function loadEventHistory(reset){
     S.events.sort((a, b) => (a.ts || 0) - (b.ts || 0));
     S.eventCursor = j.next_cursor || "";
     S.eventHasMore = !!S.eventCursor;
-    btn.dataset.i18n = S.eventHasMore ? "event.loadMore" : "stream.history";
-    btn.textContent = t(S.eventHasMore ? "加载更多" : "加载历史");
+    // P0-2: terminal state — exhausted cursor disables the button instead of
+    // silently re-fetching the newest page on the next click.
+    btn.disabled = !S.eventHasMore;
+    btn.dataset.i18n = S.eventHasMore ? "event.loadMore" : "event.allLoaded";
+    btn.textContent = t(S.eventHasMore ? "加载更多" : "已全部加载");
     S.eventHistoryLoaded = true;
     renderTimeline(); renderCounts(); refreshEventSessionFilter();
     toast(t(reset ? "已加载历史事件" : "已加载更多事件"));
@@ -2006,6 +2029,7 @@ function csvCell(v){
 function exportEventsCSV(){
   try {
     const rows = [["event_id", "ts", "type", "session_id", "agent", "text", "detail"]];
+    const n = filteredEvents().length;
     for (const e of filteredEvents()){
       const [txt, detail] = eventTextParts(e);
       rows.push([e.event_id || e.id || "", e.ts || "", e.type || "", e.session_id || "", e.agent?.kind || "", txt, detail]);
@@ -2015,10 +2039,23 @@ function exportEventsCSV(){
     const a = document.createElement("a");
     const d = new Date();
     const stamp = d.getFullYear() + String(d.getMonth()+1).padStart(2,"0") + String(d.getDate()).padStart(2,"0") + "-" + String(d.getHours()).padStart(2,"0") + String(d.getMinutes()).padStart(2,"0");
-    a.href = url; a.download = "events-" + stamp + ".csv"; a.click();
+    a.href = url; a.download = "events-" + stamp + "-n" + n + ".csv"; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(t("已导出"));
+    // P0-2: the toast names the export scope so 界面口径与文件内容可对账.
+    toast(t("已导出已加载 N 条").replace("N", n));
   } catch(e){ toast(t("导出失败")); }
+}
+
+// P0-2: clear the loaded set and refetch the newest page — the escape hatch
+// for users lost deep in paged history.
+async function resetEventTimeline(){
+  S.events = [];
+  S.eventCursor = "";
+  S.eventHasMore = false;
+  S.eventHistoryLoaded = false;
+  renderTimeline(); renderCounts();
+  await loadEventHistory(true);
+  toast(t("已回到最新事件"));
 }
 
 function fmtAuditTime(ts){
@@ -2715,6 +2752,7 @@ $("#fsModal").addEventListener("click", e => { if (e.target === $("#fsModal")) f
 $("#btnTasksRefresh").addEventListener("click", refreshTasks);
 $("#taskFilter").addEventListener("change", e => { S.taskFilter = e.target.value; renderTasks(); });
 $("#btnTimelineHistory").addEventListener("click", () => loadEventHistory(false));
+$("#btnTimelineReset").addEventListener("click", resetEventTimeline);
 $("#btnEventsCsv").addEventListener("click", exportEventsCSV);
 const refreshRuleViews = () => { refreshRules(); refreshApprovalMemory(); refreshApprovals(); };
 $("#btnRulesRefresh").addEventListener("click", refreshRuleViews);

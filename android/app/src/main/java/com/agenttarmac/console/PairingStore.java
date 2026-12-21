@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +27,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class PairingStore {
 
     private static final String PREFS = "agenthub_pairing";
-    private static final String KEY_ALIAS = "agenthub_pairing_secret";
+    private static final String KEY_ALIAS = "agenthub_pairing_secret_v2";
     private static final String KEY_HUB_ID = "hub_id";
     private static final String KEY_RELAY = "relay_entry";
     private static final String KEY_DIRECT = "direct_entry";
@@ -104,6 +105,7 @@ final class PairingStore {
             byte[] ciphertext = cipher.doFinal(pairing.secret.getBytes(StandardCharsets.UTF_8));
             encoded = Base64.encodeToString(ciphertext, Base64.NO_WRAP);
         } catch (GeneralSecurityException e) {
+            Log.e("PairingStore", "encrypt failed", e);
             throw new StoreException("加密 pairing secret 失败", e);
         }
         prefs.edit()
@@ -168,6 +170,9 @@ final class PairingStore {
                     KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    // Allow caller-supplied IV in ENCRYPT_MODE (we generate a fresh
+                    // 12-byte IV per save); default Keystore policy forbids it.
+                    .setRandomizedEncryptionRequired(false)
                     .setKeySize(256)
                     .build();
             KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);

@@ -83,7 +83,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 			"script-src 'self' 'unsafe-inline'; "+
 			"style-src 'self' 'unsafe-inline'; "+
 			"connect-src 'self' "+scheme+"://"+host+"; "+
-			"img-src 'self'; font-src 'self'; object-src 'none'; "+
+			"img-src 'self' data:; font-src 'self'; object-src 'none'; "+
 			"base-uri 'self'; frame-ancestors 'none'")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(html))

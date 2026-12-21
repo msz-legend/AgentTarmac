@@ -72,6 +72,7 @@
   - 安装：OPPO PKB110（`adb-5HCIT48PHU498T55-OKVLFQ._adb-tls-connect._tcp`，WiFi TLS adb）`adb install -r` → `Success`（首次 Failure [-99] 为手机端安装确认弹窗未按，人工确认后重装成功）。
   - 冒烟：`adb reverse tcp:8799 tcp:8799` + monkey 启动 → 手机显示现版控制台登录页（「本地控制台登录」弹层 + 顶部磁贴「已接入 Agent 类型 / 已载入事件·环形缓冲上限 2000 条，不含历史」，即 P2-9 ④ 新文案已在真机生效）。
   - 截图：`qa/e2e/.tmp/phasea/login-page.png`（1256×2760）。
+  - Phase A+ 追加（用户反馈 2026-12-21）：品牌统一改「AgentTramac」（Web 标题/左上角 brand/通知文案 + APK app_name）；瘦客户端「打开即自动进入」——首次原生弹框或 `am start --es bootstrap_code` 注入一次性引导码（存应用私有 prefs，不走剪贴板），页面加载后轮询登录层自动填码提交（弹层出现时机在 WS unauthorized 之后，单次 onPageFinished 会抢跑 → 轮询 20 次 ×1s），换得的长期 token 存 WebView localStorage，之后每次启动直接进入；引导码烧毁后若自动登录失败（#authError 有字）才清码弹框。证据：`qa/e2e/.tmp/phasea/auto-enter.png`（首次自动进入，AgentTramac 品牌）、`auto-enter-relaunch.png`（引导码已烧毁、无参数二次启动仍直接进入）。
 - R1：提交号 / go test 输出 / P0-1..3 验收逐条结果 ——（待回填）
 - R2：同上 ——（待回填）
 - R3：同上 ——（待回填）

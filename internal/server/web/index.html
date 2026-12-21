@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AgentHub · 放行台</title>
+<title>AgentTramac · 放行台</title>
 <script>window.__TARMAC_BOOT__=/*__BOOT__*/null;</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e0a458'/%3E%3Ctext x='16' y='23' font-size='21' font-family='sans-serif' font-weight='700' text-anchor='middle' fill='%231c1714'%3EA%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/vendor/xterm.css">
@@ -350,7 +350,7 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
   <header class="topbar">
     <div class="brand">
       <div class="brand-glyph">A</div>
-      <div class="brand-name">AgentHub <span class="brand-sub" data-i18n="brand.sub">· 放行台</span></div>
+      <div class="brand-name">AgentTramac <span class="brand-sub" data-i18n="brand.sub">· 放行台</span></div>
     </div>
     <div class="top-stats">
       <div class="stat"><span class="dot"></span><span data-i18n="stat.daemon">daemon</span> <b id="stDaemon">—</b></div>
@@ -1125,7 +1125,7 @@ DICT.en["已重新派发任务"] = "Task re-dispatched in the same workspace";
 DICT.ja["已重新派发任务"] = "同じワークスペースでタスクを再投入しました";
 for (const r of ROWS){ DICT.en[r[0]]=r[1]; DICT.ja[r[0]]=r[2]; }
 for (const k in KV.en){ DICT.en[k]=KV.en[k]; DICT.ja[k]=KV.ja[k]; }
-const ZH_TITLE = "AgentHub · 放行台";
+const ZH_TITLE = "AgentTramac · 放行台";
 const LANGS = ["zh-CN","en","ja"];
 let lang = "zh-CN";
 try {
@@ -2484,7 +2484,7 @@ function maybeNotify(e){
     else if (p.action) bits.push(String(p.action));
     if (p.risk) bits.push("risk:" + p.risk);
     if (short) bits.push(short);
-    const n = new Notification("AgentHub · " + act, {
+    const n = new Notification("AgentTramac · " + act, {
       body: bits.join(" · "),
       tag: "agenthub:" + type + ":" + sid + ":" + rid,
       renotify: true,
@@ -2628,7 +2628,7 @@ async function testNotify(){
   const sel = $("#notifyTestChannel");
   const ch = sel ? String(sel.value || "") : "";
   try {
-    const body = {text: "AgentHub 通知测试"};
+    const body = {text: "AgentTramac 通知测试"};
     if (ch) body.channel = ch;
     await api("/api/notify/test", {method:"POST", body: JSON.stringify(body)});
     toast(t("通知测试已发送") + (ch ? " · " + t(ch === "feishu" ? "飞书" : "企业微信") : ""));

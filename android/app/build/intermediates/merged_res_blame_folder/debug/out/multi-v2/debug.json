@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.agenttarmac.console.app-merged_res-4:/values_values.arsc.flat",
+            "outputFile": "D:\\DevTools\\gradle-home\\daemon\\8.6\\com.agenttarmac.console.app-merged_res-4:\\values_values.arsc.flat",
             "map": [
                 {
                     "source": "D:\\DevTools\\AgentHub\\android\\app\\src\\main\\res\\values\\colors.xml",
@@ -28,6 +28,43 @@
                         "startOffsets": "95",
                         "endColumns": "45",
                         "endOffsets": "136"
+                    }
+                }
+            ]
+        },
+        {
+            "outputFile": "com.agenttarmac.console.app-merged_res-4:/values_values.arsc.flat",
+            "map": [
+                {
+                    "source": "D:\\DevTools\\AgentHub\\android\\app\\src\\main\\res\\values\\colors.xml",
+                    "from": {
+                        "startLines": "-1",
+                        "startColumns": "-1",
+                        "startOffsets": "-1"
+                    },
+                    "to": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "39",
+                        "endOffsets": "90"
+                    }
+                },
+                {
+                    "source": "D:\\DevTools\\AgentHub\\android\\app\\src\\main\\res\\values\\strings.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "48",
+                        "endOffsets": "99"
+                    },
+                    "to": {
+                        "startLines": "3",
+                        "startColumns": "4",
+                        "startOffsets": "95",
+                        "endColumns": "48",
+                        "endOffsets": "139"
                     }
                 }
             ]

@@ -65,7 +65,13 @@
 
 ## 6. 证据回填区（Gate3 冻结前由 Build 填写；Verify 补实测）
 
-- Phase A：SDK 版本 / APK 路径 / 安装输出 / 手机登录页截图 ——（待回填）
+- Phase A：
+  - SDK：本机既有 `D:\DevTools\AndroidSdk`（platforms android-35/36 完整，android-34 为空壳 → compileSdk=35；build-tools 34/35.0.0）+ Gradle 8.6 + JDK 21（D:\DevTools\Java\jdk-21），`--offline` 走 gradle-home 缓存 AGP 8.2.2 构建，零网络下载。
+  - 工程：`android/`（settings.gradle.kts + app/build.gradle.kts，AGP 8.2.2，minSdk 26 / targetSdk 35，零 AndroidX 依赖；MainActivity.java 全屏 WebView + localStorage(DOM storage) + 返回键 goBack + onSaveInstanceState；network_security_config 仅放开 127.0.0.1/localhost 明文）。
+  - APK：`android/app/build/outputs/apk/debug/app-debug.apk`（约 10.6 KB）。
+  - 安装：OPPO PKB110（`adb-5HCIT48PHU498T55-OKVLFQ._adb-tls-connect._tcp`，WiFi TLS adb）`adb install -r` → `Success`（首次 Failure [-99] 为手机端安装确认弹窗未按，人工确认后重装成功）。
+  - 冒烟：`adb reverse tcp:8799 tcp:8799` + monkey 启动 → 手机显示现版控制台登录页（「本地控制台登录」弹层 + 顶部磁贴「已接入 Agent 类型 / 已载入事件·环形缓冲上限 2000 条，不含历史」，即 P2-9 ④ 新文案已在真机生效）。
+  - 截图：`qa/e2e/.tmp/phasea/login-page.png`（1256×2760）。
 - R1：提交号 / go test 输出 / P0-1..3 验收逐条结果 ——（待回填）
 - R2：同上 ——（待回填）
 - R3：同上 ——（待回填）

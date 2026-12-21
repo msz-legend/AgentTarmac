@@ -127,3 +127,8 @@ WSStreamMsg = { id:string, kind:"ws_open"|"ws_frame"|"ws_close",
 - Gate2：本文档 v0 落盘；decision-log 追加 Gate1/Gate2 两行。
 - Build 切片1（`81cc094`）：daemon 稳定 hubID（`identity.json`）+ 长期 pairing secret（`pairing.json` 只存 SHA-256）+ `/api/auth/pair` 换 consoleSession + `rebound` 区分；5 条单测通过。
 - Build 切片2：relay WS 隧道（`internal/relay/relay.go`）——hub WS 协议扩展 `ws_open`/`ws_frame`/`ws_close`，relay 侧 `handleWSForward` 桥接浏览器 `/{hubID}/ws`，Dialer 侧 `serveWS` 桥接本地 `/ws`；修复两处竞态（sess 未建立时丢帧 → wsPending 缓冲；map 初始化覆盖缓冲 → 分离初始化）；daemon 拨出时注入 `LocalAddr=srv.Addr()`（`cmd/agenthubd/main.go:274`）。`TestWebSocketTunnelThroughRelay` 全链路 GREEN，`go test ./internal/relay/... -race` 通过，`go test ./...` 全绿。
+- Build 切片3+4（`99cb782`，cospan 并行：codex→Android / claude→Web，主 agent 集成）：
+  - 切片3 Android：ZXing 扫码（`ScanContract`，CAMERA 权限）→ `PairingQR.parse` 校验 v1 QR → `PairingStore` 用 Keystore AES-GCM 包裹 secret 存私有 prefs → WebView 加载入口（relay 优先/`onReceivedError`+8s 超时降级 direct，双失败给「重新扫码」）→ `AgentHubBridge` 固定四方法契约，注入时机在任何 `loadUrl` 前。支持 `--es pairing_json` adb 注入兜底。新增 3 个 Java 文件 + Gradle 依赖。
+  - 切片4 Web（`internal/server/web/index.html`）：`BASE` 从 `location.pathname` 提取 `/{hubID}` 前缀，所有 HTTP（api/login/refresh/download）+ WS（console+terminal）请求加前缀（修复 relay 下绝对路径丢 hubID → 502 的设计缺口）；boot 无 token 且有 bridge secret → 自动 `POST /api/auth/pair`；401 自动重 pair 并重试原请求一次（单飞 `pairPromise` + `allowPairRetry`）；rebound → `#pairState` 显示「已在其他设备重新绑定，请重新扫码」+ `clearSecret()` + 延迟 1800ms `requestRescan()`（保证 V6 截图可见）；桌面无 bridge 时行为不变。
+  - 集成修复：`androidx.drawerlayout` 锁 1.1.1（1.0.0 离线缓存仅 POM 无 AAR）；`android.suppressUnsupportedCompileSdk=35`。
+  - 验证：`go test ./...` 全绿；`gradle :app:assembleDebug --offline` BUILD SUCCESSFUL；内联 JS `node --check` OK；`git diff --check` 干净。

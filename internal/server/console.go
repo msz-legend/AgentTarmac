@@ -18,6 +18,7 @@ import (
 
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
 	"github.com/agenttarmac/agenttarmac/internal/platform"
+	"github.com/agenttarmac/agenttarmac/internal/rules"
 	"github.com/agenttarmac/agenttarmac/internal/pty"
 	"github.com/agenttarmac/agenttarmac/internal/push"
 	"github.com/agenttarmac/agenttarmac/internal/runner"
@@ -224,6 +225,51 @@ func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 		s.broadcastChange("approval-memory.changed", id)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleRestoreRule re-creates a previously deleted rule (PRD P1-8: 删除可
+// 撤销). The console sends back the ruleView it captured before the DELETE;
+// scope may arrive as the raw value or the "<effect> · <scope>" display
+// label, so both are accepted. An id that already exists is a 409.
+func (s *Server) handleRestoreRule(w http.ResponseWriter, r *http.Request) {
+	var in ruleView
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		return
+	}
+	if in.ID == "" || in.Tool == "" || in.Effect == "" {
+		writeError(w, http.StatusBadRequest, "id, tool and effect are required")
+		return
+	}
+	scope := in.Scope
+	if prefix := in.Effect + " · "; strings.HasPrefix(scope, prefix) {
+		scope = strings.TrimPrefix(scope, prefix)
+	}
+	if scope != "session" && scope != "always" {
+		writeError(w, http.StatusBadRequest, "scope must be session or always")
+		return
+	}
+	now := time.Now()
+	rule := rules.Rule{
+		ID:          in.ID,
+		AgentKind:   in.AgentKind,
+		Tool:        in.Tool,
+		ArgPattern:  in.ArgPattern,
+		Scope:       scope,
+		Effect:      in.Effect,
+		SessionID:   in.SessionID,
+		CreatedFrom: in.CreatedFrom,
+		CreatedAt:   now,
+	}
+	if err := s.store.AddRule(r.Context(), rule); err != nil {
+		writeError(w, http.StatusConflict, "restore failed (id may already exist): "+err.Error())
+		return
+	}
+	s.broadcastChange("rules.changed", rule.ID)
+	if scope == "always" {
+		s.broadcastChange("approval-memory.changed", rule.ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "restored": rule.ID})
 }
 
 // truncateTitle clips a prompt into a session title (UTF-8 safe enough for

@@ -853,6 +853,11 @@ const ROWS = [
 ["已连接","connected","接続済み"],
 ["已断开","disconnected","切断"],
 ["删除","delete","削除"],
+["撤销","Undo","元に戻す"],
+["已撤销删除","Deletion undone","削除を取り消しました"],
+["撤销失败：缺少规则数据","Undo failed: rule data missing","取り消し失敗：ルールデータがありません"],
+["确认删除规则","Delete rule?","ルールを削除しますか？"],
+["确认删除审批记忆","Delete approval memory?","承認メモリを削除しますか？"],
 ["桌面通知","Desktop notifications","デスクトップ通知"],
 ["在浏览器弹出权限请求、失败与任务完成提醒","Pop a browser notification for permission requests, failures and task completion","権限リクエスト・失敗・タスク完了をブラウザ通知で知らせる"],
 ["启用通知","Enable notifications","通知を有効にする"],
@@ -2657,6 +2662,35 @@ function toast(msg){
   setTimeout(() => { el.remove(); }, 4200);
 }
 
+// undoToast (P1-8 acceptance #2): a toast with a one-shot 撤销 button.
+// The action runs once; the toast self-removes after the window elapses.
+function undoToast(msg, actionLabel, action){
+  const wrap = $("#toasts");
+  const el = document.createElement("div");
+  el.className = "toast";
+  const span = document.createElement("span");
+  span.textContent = msg + " ";
+  const btn = document.createElement("button");
+  btn.className = "linkbtn";
+  btn.textContent = actionLabel;
+  btn.addEventListener("click", () => { action(); btn.disabled = true; });
+  el.appendChild(span); el.appendChild(btn);
+  wrap.appendChild(el);
+  const all = wrap.querySelectorAll(".toast");
+  if (all.length > 3) all[0].remove();
+  setTimeout(() => { el.remove(); }, 8000);
+}
+
+// restoreRule (P1-8): POST the captured rule view back to
+// handleRestoreRule. The server accepts the display-label scope form too.
+function restoreRule(rule){
+  if (!rule || !rule.id){ toast(t("撤销失败：缺少规则数据")); return; }
+  api("/api/rules", {method:"POST", body: JSON.stringify(rule),
+    idempotencyKey: "rule-restore-" + rule.id + "-" + crypto.randomUUID()})
+    .then(() => { refreshRules(); broadcastLocal("rules.changed", {id: rule.id}); toast(t("已撤销删除")); })
+    .catch(err => toast(friendlyError(err)));
+}
+
 /* ---------- events ---------- */
 $("#rail").addEventListener("click", e => {
   const b = e.target.closest("[data-view]");
@@ -2706,10 +2740,19 @@ document.addEventListener("click", e => {
   if (a === "delRule"){
     const el = e.target.closest("[data-action]");
     const id = el.dataset.id;
+    // P1-8 acceptance #1: destructive actions confirm with the target named.
+    const rule = S.rules.find(x => x.id === id);
+    const name = rule ? (rule.tool + (rule.arg_pattern ? " " + rule.arg_pattern : "") + " · " + rule.scope) : id;
+    if (!window.confirm(t("确认删除规则") + "：" + name + "？")) return;
     el.disabled = true;
     api("/api/rules/" + encodeURIComponent(id),
       {method:"DELETE", idempotencyKey: "rule-del-" + id})
-      .then(() => { refreshRules(); broadcastLocal("rules.changed", {id}); toast(t("规则已删除")); })
+      .then(() => {
+        refreshRules(); broadcastLocal("rules.changed", {id});
+        // P1-8 acceptance #2: undo window — the captured view goes back via
+        // POST /api/rules (handleRestoreRule).
+        undoToast(t("规则已删除"), t("撤销"), () => restoreRule(rule || {id}));
+      })
       .catch(err => toast(friendlyError(err)))
       .finally(() => { el.disabled = false; });
   }
@@ -2722,6 +2765,10 @@ document.addEventListener("click", e => {
   if (a === "delMemory"){
     const el = e.target.closest("[data-action]");
     const id = el.dataset.id;
+    // P1-8 acceptance #1: confirm with the target named.
+    const mem = (S.memory || []).find(x => String(x.id) === String(id));
+    const name = mem ? (mem.agentKind + " · " + mem.tool + (mem.commandPattern ? " " + mem.commandPattern : "")) : id;
+    if (!window.confirm(t("确认删除审批记忆") + "：" + name + "？")) return;
     el.disabled = true;
     api("/api/approval-memory/" + encodeURIComponent(id),
       {method:"DELETE", idempotencyKey: "memory-del-" + id})
@@ -2769,10 +2816,13 @@ document.addEventListener("click", e => {
   }
   if (a === "sessionFork"){
     const el = e.target.closest('[data-action="sessionFork"]');
-    if (!el) return;
-    api("/api/sessions/" + encodeURIComponent(el.dataset.id) + "/fork", {method:"POST"})
+    if (!el || el.disabled) return;
+    el.disabled = true; // P1-8 acceptance #4
+    api("/api/sessions/" + encodeURIComponent(el.dataset.id) + "/fork", {method:"POST",
+      idempotencyKey: "session-fork-" + el.dataset.id + "-" + crypto.randomUUID()})
       .then(() => { toast(t("已创建分叉会话")); refreshSessions(); })
-      .catch(err => toast(friendlyError(err)));
+      .catch(err => toast(friendlyError(err)))
+      .finally(() => { el.disabled = false; });
   }
   if (a === "sessionTerminal"){
     const el = e.target.closest('[data-action="sessionTerminal"]');
@@ -2860,7 +2910,8 @@ $("#btnTaskDispatch").addEventListener("click", async () => {
   const btn = $("#btnTaskDispatch");
   btn.disabled = true;
   try {
-    await api("/api/tasks", {method:"POST", body: JSON.stringify({agentKind: kind, cwd, prompt})});
+    await api("/api/tasks", {method:"POST", body: JSON.stringify({agentKind: kind, cwd, prompt}),
+      idempotencyKey: "task-dispatch-" + crypto.randomUUID()});
     toast(t("任务已入队"));
     $("#task-prompt").value = "";
     // 记住本次工作目录并刷新最近下拉（失败不阻塞派发）。
@@ -3060,24 +3111,34 @@ $("#btnTokenCopy").addEventListener("click", async () => {
   const ok = await copyText(TOKEN || "");
   toast(t(ok ? "访问 token 已复制" : "复制失败，请手动选择"));
 });
-$("#btnQueuePause").addEventListener("click", async () => {
-  try { await api("/api/tasks/queue/pause", {method:"POST"}); S.tasksPaused = true; renderTasks(); toast(t("已暂停派发")); } catch(e){ toast(friendlyError(e)); }
+$("#btnQueuePause").addEventListener("click", async e => {
+  const btn = e.currentTarget; btn.disabled = true;
+  try { await api("/api/tasks/queue/pause", {method:"POST", idempotencyKey: "queue-pause-" + crypto.randomUUID()}); S.tasksPaused = true; renderTasks(); toast(t("已暂停派发")); } catch(err){ toast(friendlyError(err)); }
+  finally { btn.disabled = false; }
 });
-$("#btnQueueResume").addEventListener("click", async () => {
-  try { await api("/api/tasks/queue/resume", {method:"POST"}); S.tasksPaused = false; renderTasks(); refreshTasks(); toast(t("已恢复派发")); } catch(e){ toast(friendlyError(e)); }
+$("#btnQueueResume").addEventListener("click", async e => {
+  const btn = e.currentTarget; btn.disabled = true;
+  try { await api("/api/tasks/queue/resume", {method:"POST", idempotencyKey: "queue-resume-" + crypto.randomUUID()}); S.tasksPaused = false; renderTasks(); refreshTasks(); toast(t("已恢复派发")); } catch(err){ toast(friendlyError(err)); }
+  finally { btn.disabled = false; }
 });
 document.addEventListener("click", e => {
   const a = e.target.closest('[data-action="taskRetry"]');
-  if (a){
-    api("/api/tasks/" + encodeURIComponent(a.dataset.id) + "/retry", {method:"POST"})
+  if (a && !a.disabled){
+    a.disabled = true; // P1-8 acceptance #4: double-click cannot double-submit
+    api("/api/tasks/" + encodeURIComponent(a.dataset.id) + "/retry", {method:"POST",
+      idempotencyKey: "task-retry-" + a.dataset.id + "-" + crypto.randomUUID()})
       .then(() => { toast(t("重试已入队")); refreshTasks(); })
-      .catch(err => toast(friendlyError(err)));
+      .catch(err => toast(friendlyError(err)))
+      .finally(() => { a.disabled = false; });
   }
   const c = e.target.closest('[data-action="taskCancel"]');
-  if (c){
-    api("/api/tasks/" + encodeURIComponent(c.dataset.id) + "/cancel", {method:"POST"})
+  if (c && !c.disabled){
+    c.disabled = true;
+    api("/api/tasks/" + encodeURIComponent(c.dataset.id) + "/cancel", {method:"POST",
+      idempotencyKey: "task-cancel-" + c.dataset.id + "-" + crypto.randomUUID()})
       .then(() => { toast(t("已取消")); refreshTasks(); })
-      .catch(err => toast(friendlyError(err)));
+      .catch(err => toast(friendlyError(err)))
+      .finally(() => { c.disabled = false; });
   }
 });
 $("#btnContinueCancel").addEventListener("click", closeContinue);

@@ -134,6 +134,26 @@ func TestConsoleDataEndpoints(t *testing.T) {
 		t.Error("rule deletion did not clear the rules table")
 	}
 
+	// P1-8: the console can undo a deletion by POSTing the captured view back.
+	restoreBody := map[string]any{
+		"id": r0["id"], "tool": r0["tool"], "arg_pattern": r0["arg_pattern"],
+		"scope": r0["scope"], "effect": r0["effect"], "agent_kind": r0["agent_kind"],
+		"created_from": r0["created_from"],
+	}
+	resp, _ = postJSON(t, ts.URL+"/api/rules", testToken, restoreBody)
+	if resp.StatusCode != 200 {
+		t.Fatalf("POST /api/rules (restore) = %d", resp.StatusCode)
+	}
+	if remaining, _ := store.ListRules(ctx); len(remaining) != 1 {
+		t.Errorf("rule restore did not re-add the rule")
+	}
+	// Restoring an id that already exists is a 409.
+	var dupResp *http.Response
+	dupResp, _ = postJSON(t, ts.URL+"/api/rules", testToken, restoreBody)
+	if dupResp.StatusCode != 409 {
+		t.Fatalf("duplicate restore = %d, want 409", dupResp.StatusCode)
+	}
+
 	// /api/notify/status reports channels; /api/notify/test is 501 without a
 	// webhook and consistent when set.
 	_, st := getJSON(t, ts.URL+"/api/notify/status", testToken)

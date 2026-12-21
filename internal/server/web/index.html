@@ -760,7 +760,17 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
 <script>
 "use strict";
 const BOOT = window.__TARMAC_BOOT__ || {token:"", version:"", addr:""};
-let TOKEN = sessionStorage.getItem("agenthub.token") || "";
+// P0-3: the console token lives in localStorage so every tab of this origin
+// shares one daemon session — a new tab enters without a bootstrap code.
+// sessionStorage keeps legacy-migrated tokens readable once.
+const TOKEN_LSK = "agenthub.token";
+let TOKEN = localStorage.getItem(TOKEN_LSK) || sessionStorage.getItem(TOKEN_LSK) || "";
+function persistToken(tok){
+  try {
+    if (tok){ localStorage.setItem(TOKEN_LSK, tok); sessionStorage.removeItem(TOKEN_LSK); }
+    else { localStorage.removeItem(TOKEN_LSK); sessionStorage.removeItem(TOKEN_LSK); }
+  } catch(e){}
+}
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -942,6 +952,7 @@ const ROWS = [
 ["引导码无效或已使用","Bootstrap code is invalid or already used","起動コードが無効か使用済みです"],
 ["登录尝试过多，请稍后再试","Too many login attempts — try again shortly","ログイン試行が多すぎます。しばらくしてからお試しください"],
 ["会话已过期，请重新登录","Session expired; sign in again","セッションが期限切れです。再ログインしてください"],
+["会话已失效：通常是 daemon 重启导致。请在运行 daemon 的终端查看新的引导码后重新登录。","Session no longer valid — usually a daemon restart. Check the daemon terminal for a fresh bootstrap code, then sign in again.","セッションが無効です（多くは daemon 再起動が原因）。daemon のターミナルで新しい起動コードを確認して再ログインしてください。"],
 ["会话已续期","Session renewed","セッションを更新しました"],
 ["规则","Rules","ルール"],
 ["审批记忆","Approval memory","承認メモリ"],
@@ -1165,7 +1176,7 @@ const S = {
   pushSupported: null,
   memory: [], approvals: [],
   wsSeq: 0, wsEverConnected: false, wsReconnectPending: false,
-  consoleStarted: false, termInit: false,
+  termInit: false,
   seenEventKeys: new Set(),
   rulesFilter: {q:"", scope:"all"},
   bc: null, tabId: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
@@ -1179,9 +1190,9 @@ async function api(path, opts){
   if (opts && opts.body && !o.headers["Content-Type"]) o.headers["Content-Type"] = "application/json";
   const r = await fetch(path, o);
   if (r.status === 401 && path !== "/api/auth/session" && path !== "/api/auth/refresh") {
-    TOKEN = ""; sessionStorage.removeItem("agenthub.token");
+    TOKEN = ""; persistToken(null);
     dropConsoleSocket();
-    showAuth(t("会话已过期，请重新登录"));
+    showAuth(sessionExpiredText());
   }
   if (!r.ok) {
     let msg = path + " -> " + r.status;
@@ -1211,6 +1222,16 @@ function setupCrossTabSync(){
         refreshPending(); refreshRules(); refreshApprovalMemory(); refreshApprovals();
       } else if (m.kind === "tasks.changed") {
         refreshTasks();
+      } else if (m.kind === "auth.claim") {
+        // A sibling tab just logged in with the bootstrap code — adopt its
+        // session instead of sitting on the overlay (PRD P0-3 acceptance #1).
+        if (!TOKEN && m.payload && m.payload.token){ storeSession(m.payload.token); initialLoad(); }
+      } else if (m.kind === "auth.rotated") {
+        // The rotating tab shared its fresh token; adopt it and restart the
+        // renewal countdown instead of racing a second rotation.
+        if (m.payload && m.payload.token && m.payload.token !== TOKEN){
+          TOKEN = m.payload.token; persistToken(TOKEN); restartRenewalTimer();
+        }
       }
     };
   } catch(e){ S.bc = null; }
@@ -1280,9 +1301,15 @@ function hideAuth(){
 }
 function storeSession(token){
   TOKEN = token;
-  sessionStorage.setItem("agenthub.token", token);
+  persistToken(token);
   clearAuthCooldown();
   hideAuth();
+}
+// sessionExpiredText: the 401 overlay must be actionable, not a dead end —
+// daemon restarts invalidate browser sessions by design, so the fix is a new
+// bootstrap code from the daemon terminal (PRD P0-3 acceptance #3).
+function sessionExpiredText(){
+  return t("会话已失效：通常是 daemon 重启导致。请在运行 daemon 的终端查看新的引导码后重新登录。");
 }
 async function consoleLogin(code){
   const r = await fetch("/api/auth/session", {
@@ -1299,23 +1326,38 @@ async function consoleLogin(code){
     throw err;
   }
   storeSession(body.token);
+  // Tell token-less sibling tabs (opened before login) to adopt this session.
+  broadcastLocal("auth.claim", {token: body.token});
   await initialLoad();
 }
 async function renewConsoleSession(){
   if (!TOKEN) return false;
+  // Single-rotator lock: with N tabs open only one performs the rotation;
+  // the rest adopt the broadcast fresh token. The server-side 60s grace
+  // window covers any residual race (PRD P0-3 acceptance #2/#4).
+  const lockAt = Number(localStorage.getItem("agenthub.rotating") || 0);
+  if (lockAt && Date.now() - lockAt < 8000) return false;
+  localStorage.setItem("agenthub.rotating", String(Date.now()));
   try {
     const r = await fetch("/api/auth/refresh", {method:"POST", headers:{Authorization:"Bearer " + TOKEN}});
     if (r.status === 401){
-      TOKEN = ""; sessionStorage.removeItem("agenthub.token");
+      TOKEN = ""; persistToken(null);
       dropConsoleSocket();
-      showAuth(t("会话已过期，请重新登录"));
+      showAuth(sessionExpiredText());
       return false;
     }
     if (!r.ok) return false;
     const body = await r.json();
     storeSession(body.token);
+    broadcastLocal("auth.rotated", {token: body.token});
+    restartRenewalTimer();
     return true;
   } catch(e){ return false; }
+  finally { localStorage.removeItem("agenthub.rotating"); }
+}
+function restartRenewalTimer(){
+  if (S.renewTimer) clearInterval(S.renewTimer);
+  S.renewTimer = setInterval(renewConsoleSession, Math.max(60_000, (BOOT.sessionTTL || 28800) * 1000 - 300_000));
 }
 
 // friendlyError maps known backend error strings to localized, actionable
@@ -2875,11 +2917,8 @@ function startConsole(){
   connect();
   $("#cfgToken").textContent = TOKEN ? TOKEN.slice(0,4) + "…" + TOKEN.slice(-4) : "—";
   // Refresh before the 8h server-side TTL. Rotation is transparent to the UI.
-  // The interval is installed once; re-login after expiry must not stack timers.
-  if (!S.consoleStarted){
-    S.consoleStarted = true;
-    setInterval(renewConsoleSession, Math.max(60_000, (BOOT.sessionTTL || 28800) * 1000 - 300_000));
-  }
+  // The timer is installed once and restarted (never stacked) on rotation.
+  if (!S.renewTimer) restartRenewalTimer();
 }
 
 async function initialLoad(){

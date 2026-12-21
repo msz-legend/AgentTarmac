@@ -15,11 +15,36 @@ import (
 
 // ConsoleSessionTTL bounds one browser session. The console refreshes it
 // before expiry; a daemon restart invalidates all sessions by design.
-const ConsoleSessionTTL = 8 * time.Hour
+// Overridable in tests via SetConsoleSessionTTL (PRD P0-3 acceptance #2).
+var ConsoleSessionTTL = 8 * time.Hour
+
+// consoleRotationGrace keeps a rotated-out token valid for a short window so a
+// second console tab that still holds the old token never 401s mid-rotation
+// (PRD P0-3 acceptance #4: usable for 60s after rotation, 401 after that).
+var consoleRotationGrace = 60 * time.Second
+
+// SetConsoleSessionTTL overrides the sliding-window TTL (tests / short-TTL
+// drills). Values below 30s are ignored so production never inherits a
+// degenerate window.
+func SetConsoleSessionTTL(d time.Duration) {
+	if d >= 30*time.Second {
+		ConsoleSessionTTL = d
+	}
+}
+
+// SetConsoleRotationGrace overrides the post-rotation grace window (tests).
+func SetConsoleRotationGrace(d time.Duration) {
+	if d >= time.Second {
+		consoleRotationGrace = d
+	}
+}
 
 type consoleSession struct {
 	Expires  time.Time
 	Absolute time.Time
+	// Retired marks a token superseded by rotation: it stays valid until
+	// Expires (the grace window) but the sliding window no longer extends it.
+	Retired bool
 }
 
 type authThrottle struct {
@@ -145,7 +170,9 @@ func (s *Server) handleConsoleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleConsoleRefresh rotates a browser session token. A valid daemon token
-// can also mint a browser session for CLI-assisted login.
+// can also mint a browser session for CLI-assisted login. The rotated-out
+// token stays valid for consoleRotationGrace so other open tabs finish their
+// in-flight requests before the 401 lands (PRD P0-3 acceptance #4).
 func (s *Server) handleConsoleRefresh(w http.ResponseWriter, r *http.Request) {
 	tok := bearerToken(r)
 	if tok == "" {
@@ -159,17 +186,27 @@ func (s *Server) handleConsoleRefresh(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid bearer token")
 		return
 	}
-	delete(s.consoleSessions, hashToken(tok))
+	now := time.Now()
+	if old != nil {
+		// Retire (do not delete): keep validating for the grace window.
+		grace := now.Add(consoleRotationGrace)
+		if old.Absolute.Before(grace) {
+			grace = old.Absolute
+		}
+		old.Expires = grace
+		old.Retired = true
+	}
 	fresh, err := randomToken(32)
 	if err != nil {
 		if old != nil {
-			s.consoleSessions[hashToken(tok)] = old
+			// Undo the retirement so the caller keeps its full sliding window.
+			old.Expires = now.Add(ConsoleSessionTTL)
+			old.Retired = false
 		}
 		s.authMu.Unlock()
 		writeError(w, http.StatusInternalServerError, "could not refresh session")
 		return
 	}
-	now := time.Now()
 	absolute := now.Add(24 * time.Hour)
 	if old != nil && old.Absolute.Before(absolute) {
 		absolute = old.Absolute
@@ -209,8 +246,11 @@ func (s *Server) validTokenLocked(tok string) bool {
 		delete(s.consoleSessions, hashToken(tok))
 		return false
 	}
-	// Sliding window, bounded by Absolute.
-	sess.Expires = now.Add(ConsoleSessionTTL)
+	// Sliding window, bounded by Absolute. Retired (rotated-out) tokens only
+	// coast on their grace window — reuse must not extend them.
+	if !sess.Retired {
+		sess.Expires = now.Add(ConsoleSessionTTL)
+	}
 	return true
 }
 

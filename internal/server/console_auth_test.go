@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
 )
@@ -104,7 +105,8 @@ func TestConsoleLoginRotatesAndRevokes(t *testing.T) {
 		t.Fatalf("replayed bootstrap = %d, want 401", resp.StatusCode)
 	}
 
-	// Rotation invalidates the old token and issues a fresh one.
+	// Rotation issues a fresh token; the rotated-out token coasts on the 60s
+	// grace window (PRD P0-3) so an open second tab does not 401 mid-rotation.
 	resp, body = postAuthJSON(t, ts.URL+"/api/auth/refresh", map[string]any{}, login.Token)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("refresh = %d body=%s", resp.StatusCode, body)
@@ -119,8 +121,8 @@ func TestConsoleLoginRotatesAndRevokes(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+login.Token)
 	resp, _ = http.DefaultClient.Do(req)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("rotated-out token still works: %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("grace token rejected inside rotation grace: %d", resp.StatusCode)
 	}
 	req, _ = http.NewRequest("GET", ts.URL+"/api/events", nil)
 	req.Header.Set("Authorization", "Bearer "+refreshed.Token)
@@ -148,6 +150,61 @@ func TestConsoleLoginRotatesAndRevokes(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("daemon token stopped working: %d", resp.StatusCode)
+	}
+}
+
+// TestConsoleRefreshGraceWindow pins the P0-3 acceptance: a rotated-out token
+// works inside the grace window and 401s once it elapses.
+func TestConsoleRefreshGraceWindow(t *testing.T) {
+	SetConsoleRotationGrace(2 * time.Second)
+	t.Cleanup(func() { SetConsoleRotationGrace(60 * time.Second) })
+
+	ts, srv := newConsoleAuthTestServer(t)
+	srv.SetBootstrapCode("agenthub-e2e-grace")
+
+	resp, body := postAuthJSON(t, ts.URL+"/api/auth/session", map[string]any{"code": "agenthub-e2e-grace"}, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d body=%s", resp.StatusCode, body)
+	}
+	var login struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(body), &login); err != nil || login.Token == "" {
+		t.Fatalf("login body=%s err=%v", body, err)
+	}
+
+	resp, body = postAuthJSON(t, ts.URL+"/api/auth/refresh", map[string]any{}, login.Token)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("refresh = %d body=%s", resp.StatusCode, body)
+	}
+	var refreshed struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(body), &refreshed); err != nil || refreshed.Token == "" {
+		t.Fatalf("refresh body=%s err=%v", body, err)
+	}
+
+	// Inside grace: the old tab keeps working.
+	get := func(tok string) int {
+		req, _ := http.NewRequest("GET", ts.URL+"/api/events", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		r.Body.Close()
+		return r.StatusCode
+	}
+	if code := get(login.Token); code != http.StatusOK {
+		t.Fatalf("old token inside grace = %d, want 200", code)
+	}
+	time.Sleep(2100 * time.Millisecond)
+	// Outside grace: 401, and reuse must not have extended the window.
+	if code := get(login.Token); code != http.StatusUnauthorized {
+		t.Fatalf("old token after grace = %d, want 401", code)
+	}
+	if code := get(refreshed.Token); code != http.StatusOK {
+		t.Fatalf("fresh token after grace = %d, want 200", code)
 	}
 }
 

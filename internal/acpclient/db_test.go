@@ -20,6 +20,7 @@ var expectedTables = []string{
 	"rules",
 	"tasks",
 	"ui_events",
+	"agent_configs",
 }
 
 // testDBPath returns a fresh SQLite file path inside a per-test temp dir.

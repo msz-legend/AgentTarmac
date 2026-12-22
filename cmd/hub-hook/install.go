@@ -5,14 +5,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ManagedMarker identifies our hook command inside settings.json / hooks.json
 // so uninstall only removes our own entry (E: 参考实现同语义).
 const ManagedMarker = "hub-hook"
 
-// install registers the hook in Claude Code's settings.json (PreToolUse) or
-// Codex's hooks.json (PermissionRequest), merging with unrelated keys.
+// statusEventMarker distinguishes the lightweight status-reporting hook
+// (Notification / SessionEnd) from the blocking PreToolUse approval hook.
+const statusEventMarker = "--status-hook"
+
+// install registers the hook in Claude Code's settings.json (PreToolUse +
+// Notification + SessionEnd) or Codex's hooks.json (PermissionRequest),
+// merging with unrelated keys.
 func install(o options) error {
 	command := fmt.Sprintf("%q --url %q --token %q --timeout-ms %d",
 		selfPath(), o.url, o.token, o.timeoutMS)
@@ -24,11 +30,20 @@ func install(o options) error {
 			}},
 		}, "PermissionRequest")
 	}
+	statusCommand := command + " " + statusEventMarker
 	return mergeJSON(ccSettingsPath(), map[string]any{
 		"hooks": map[string]any{
 			"PreToolUse": []any{map[string]any{
 				"matcher": "",
 				"hooks":   []any{map[string]any{"type": "command", "command": command}},
+			}},
+			"Notification": []any{map[string]any{
+				"matcher": "agent_needs_input|idle_prompt",
+				"hooks":   []any{map[string]any{"type": "command", "command": statusCommand}},
+			}},
+			"SessionEnd": []any{map[string]any{
+				"matcher": "",
+				"hooks":   []any{map[string]any{"type": "command", "command": statusCommand}},
 			}},
 		},
 	}, "hooks")
@@ -67,9 +82,9 @@ func codexHooksPath() string {
 	return filepath.Join(".codex", "hooks.json")
 }
 
-// mergeJSON deep-merges patch into the JSON document at path, creating it
-// when missing. Arrays under top are REPLACED by the patch's arrays after
-// filtering out our own managed entries (idempotent install).
+// mergeJSON deep-merges top-level patch keys into the JSON document at path,
+// creating it when missing. Each event's hook array is filtered for our own
+// managed entries before patching (idempotent install, unrelated keys survive).
 func mergeJSON(path string, patch map[string]any, topKey string) error {
 	doc := map[string]any{}
 	if raw, err := os.ReadFile(path); err == nil {
@@ -80,8 +95,18 @@ func mergeJSON(path string, patch map[string]any, topKey string) error {
 	if err := purgeManaged(doc, topKey); err != nil {
 		return err
 	}
-	for k, v := range patch {
-		doc[k] = v
+	if topKey == "hooks" {
+		hooks, ok := doc["hooks"].(map[string]any)
+		if !ok {
+			hooks = map[string]any{}
+			doc["hooks"] = hooks
+		}
+		patchHooks, _ := patch["hooks"].(map[string]any)
+		for event, groups := range patchHooks {
+			hooks[event] = groups
+		}
+	} else {
+		doc[topKey] = patch[topKey]
 	}
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -120,22 +145,27 @@ func purgeJSON(path, topKey string) error {
 // document's topKey container.
 func purgeManaged(doc map[string]any, topKey string) error {
 	// CC: doc.hooks.PreToolUse = [group{matcher, hooks:[{command}]}]
+	// CC status: doc.hooks.Notification / doc.hooks.SessionEnd = [group{...}]
 	// Codex: doc.PermissionRequest = [group{matcher, hooks:[{command}]}]
-	var container any
 	if topKey == "hooks" {
 		hooks, ok := doc["hooks"].(map[string]any)
 		if !ok {
 			return nil
 		}
-		container = hooks["PreToolUse"]
-		defer func() { hooks["PreToolUse"] = container }()
-	} else {
-		container = doc[topKey]
-		defer func() { doc[topKey] = container }()
+		for _, event := range []string{"PreToolUse", "Notification", "SessionEnd"} {
+			purgeManagedGroups(hooks, event)
+		}
+		return nil
 	}
+	purgeManagedGroups(doc, topKey)
+	return nil
+}
+
+func purgeManagedGroups(containerMap map[string]any, key string) {
+	container := containerMap[key]
 	groups, ok := container.([]any)
 	if !ok {
-		return nil
+		return
 	}
 	kept := make([]any, 0, len(groups))
 	for _, g := range groups {
@@ -154,19 +184,13 @@ func purgeManaged(doc map[string]any, topKey string) error {
 			kept = append(kept, group)
 		}
 	}
-	container = kept
-	return nil
+	if len(kept) > 0 {
+		containerMap[key] = kept
+	} else {
+		delete(containerMap, key)
+	}
 }
 
 func containsMarker(command string) bool {
-	return len(command) >= len(ManagedMarker) && indexOf(command, ManagedMarker) >= 0
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
+	return strings.Contains(command, ManagedMarker)
 }

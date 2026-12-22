@@ -110,6 +110,21 @@ ALTER TABLE permission_requests ADD COLUMN task_prompt TEXT NOT NULL DEFAULT '';
 ALTER TABLE permission_requests ADD COLUMN recent_messages_json TEXT NOT NULL DEFAULT '';
 ALTER TABLE permission_requests ADD COLUMN session_title TEXT NOT NULL DEFAULT '';
 ALTER TABLE permission_requests ADD COLUMN session_cwd TEXT NOT NULL DEFAULT '';`},
+	// 0011 stores user-registered local Agent configs (PRD §3.5: the config
+	// entry point for "sense all Agent sessions"). Only describes how an
+	// Agent's events reach Hub; never stores credentials or agent output.
+	{"0011_agent_configs", `
+CREATE TABLE IF NOT EXISTS agent_configs (
+    kind TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL DEFAULT '',
+    attach_mode TEXT NOT NULL DEFAULT 'acp-connector',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    connect_command TEXT NOT NULL DEFAULT '',
+    hook_event TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'verified',
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);`},
 }
 
 // ErrNotFound is returned by store lookups when the requested row does not exist.

@@ -38,6 +38,7 @@ type options struct {
 	token     string
 	timeoutMS int
 	codex     bool
+	status    bool
 }
 
 func opts() options {
@@ -56,6 +57,7 @@ func opts() options {
 	fs.StringVar(&o.token, "token", envOr("AGENTHUB_TOKEN", ""), "Hub access token")
 	fs.IntVar(&o.timeoutMS, "timeout-ms", atoiOr(envOr("AGENTHUB_TIMEOUT_MS", "600000"), 600000), "verdict wait deadline")
 	fs.BoolVar(&o.codex, "codex", false, "install/uninstall the Codex PermissionRequest hook")
+	fs.BoolVar(&o.status, "status-hook", false, "report Claude Code Notification / SessionEnd status events")
 	_ = fs.Parse(args)
 	subcommand = sub
 	return o
@@ -95,7 +97,11 @@ func main() {
 		fmt.Println("AgentHub hook removed")
 		return
 	case "":
-		runHook(o)
+		if o.status {
+			runStatusHook(o)
+		} else {
+			runHook(o)
+		}
 	default:
 		fail("unknown subcommand %q", subcommand)
 	}
@@ -179,6 +185,60 @@ func runHook(o options) {
 		allow("AgentHub: allowed" + scope + note)
 	}
 	deny("AgentHub: denied" + noteSuffix(decision.Note))
+}
+
+// runStatusHook reports Claude Code Notification / SessionEnd events to the
+// daemon's /api/hook/intake endpoint without blocking the agent.
+func runStatusHook(o options) {
+	raw := readStdin()
+	eventName := jsonPath(raw, "hook_event_name")
+	eventType := "clarification"
+	if eventName == "SessionEnd" {
+		eventType = "session_end"
+	}
+	payload := map[string]any{
+		"eventType":  eventType,
+		"session_id": jsonPath(raw, "session_id"),
+		"cwd":        jsonPath(raw, "cwd"),
+		"agent_kind": agentKind(o),
+		"question":   jsonPath(raw, "message"),
+	}
+	if eventType == "session_end" {
+		payload["status"] = statusForSessionEnd(jsonPath(raw, "reason"))
+		delete(payload, "question")
+	}
+	body, _ := json.Marshal(payload)
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+		},
+	}
+	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(o.url, "/")+"/api/hook/intake", bytes.NewReader(body))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "AgentHub: status request build failed:", err)
+		os.Exit(0)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if o.token != "" {
+		req.Header.Set("Authorization", "Bearer "+o.token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "AgentHub: status report failed:", err)
+		os.Exit(0)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+}
+
+func statusForSessionEnd(reason string) string {
+	switch strings.ToLower(strings.TrimSpace(reason)) {
+	case "error", "failure", "failed":
+		return "failed"
+	default:
+		return "completed"
+	}
 }
 
 func noteSuffix(note string) string {

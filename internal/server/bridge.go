@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -48,12 +49,94 @@ type Bridge struct {
 	replayMu sync.Mutex
 	seq      uint64
 	replay   []replayFrame
+
+	// In-memory notification state (PRD §4 / design T4/T5/T7):
+	// once per session+status for clarification / session_end, plus the
+	// requestId→session mapping needed to route a phone answer back.
+	notifMu         sync.Mutex
+	notified        map[string]bool
+	clarifications  map[string]clarificationRef
+	clarifyBySess   map[string]string
+	clarifyWaiters  map[string]bool
+
+	// O1 (v0.5) liveness for the settings page 已连接/未连接 pill: WS clients
+	// that announced themselves as connectors (role=connector&kind=…) are
+	// counted while their socket lives; hook intake kinds get a timestamp and
+	// count as connected for hookSeenTTL. Display-only best effort — never
+	// used for routing or security decisions.
+	connMu     sync.Mutex
+	connectors map[string]int
+	hookSeen   map[string]time.Time
+}
+
+// hookSeenTTL is how long a hook-reported kind stays "connected" after its
+// last intake event. Hooks fire per agent event, so an idle agent decays to
+// 未连接 — honest, since nothing proves the hook process is alive between calls.
+const hookSeenTTL = 15 * time.Minute
+
+// ConnectorConnected records one live connector socket for a kind.
+func (b *Bridge) ConnectorConnected(kind string) {
+	if kind == "" {
+		return
+	}
+	b.connMu.Lock()
+	defer b.connMu.Unlock()
+	if b.connectors == nil {
+		b.connectors = map[string]int{}
+	}
+	b.connectors[kind]++
+}
+
+// ConnectorDisconnected removes one live connector socket for a kind.
+func (b *Bridge) ConnectorDisconnected(kind string) {
+	if kind == "" {
+		return
+	}
+	b.connMu.Lock()
+	defer b.connMu.Unlock()
+	if n := b.connectors[kind]; n <= 1 {
+		delete(b.connectors, kind)
+	} else {
+		b.connectors[kind] = n - 1
+	}
+}
+
+// TouchHookKind stamps a hook intake for a kind (O1 pill).
+func (b *Bridge) TouchHookKind(kind string) {
+	if kind == "" {
+		return
+	}
+	b.connMu.Lock()
+	defer b.connMu.Unlock()
+	if b.hookSeen == nil {
+		b.hookSeen = map[string]time.Time{}
+	}
+	b.hookSeen[kind] = time.Now()
+}
+
+// KindConnected reports whether a kind has a live connector or a recent hook.
+func (b *Bridge) KindConnected(kind string) bool {
+	b.connMu.Lock()
+	defer b.connMu.Unlock()
+	if b.connectors[kind] > 0 {
+		return true
+	}
+	last, ok := b.hookSeen[kind]
+	return ok && time.Since(last) <= hookSeenTTL
 }
 
 // replayFrame is one raw WS frame buffered for reconnect replay.
 type replayFrame struct {
 	seq uint64
 	raw []byte
+}
+
+// clarificationRef is the in-memory association for a clarification_request
+// id. It is intentionally daemon-lifetime only (PRD §4.3: after a restart
+// the original process may be gone, so an answer is recorded but not delivered).
+type clarificationRef struct {
+	sessionID string
+	agentKind string
 }
 
 // Version is the daemon version surfaced in the console (settings + statusline).
@@ -398,10 +481,150 @@ func NewBridge(logger *log.Logger) *Bridge {
 		logger = log.Default()
 	}
 	return &Bridge{
-		log:      logger,
-		adapters: map[string]ACPAdapter{},
-		subs:     map[chan []byte]struct{}{},
+		log:            logger,
+		adapters:       map[string]ACPAdapter{},
+		subs:           map[chan []byte]struct{}{},
+		notified:       map[string]bool{},
+		clarifications: map[string]clarificationRef{},
+		clarifyBySess:  map[string]string{},
+		clarifyWaiters: map[string]bool{},
 	}
+}
+
+// claimNotification returns true the first time a given (scope, sessionID,
+// status) enters a notified state. Terminal statuses clear the matching
+// state so a session can be notified again if it resumes.
+func (b *Bridge) claimNotification(scope, sessionID, status string, terminal bool) bool {
+	if sessionID == "" {
+		return false
+	}
+	key := scope + "|" + sessionID + "|" + status
+	b.notifMu.Lock()
+	defer b.notifMu.Unlock()
+	if b.notified == nil {
+		b.notified = map[string]bool{}
+	}
+	if b.notified[key] {
+		return false
+	}
+	b.notified[key] = true
+	if terminal {
+		delete(b.notified, "clarification|"+sessionID+"|"+acpclient.StatusAwaitingInput)
+		delete(b.clarifyBySess, sessionID)
+	}
+	return true
+}
+
+// RegisterClarificationWaiter marks a clarification request as having a live
+// online waiter or connector return path.
+func (b *Bridge) RegisterClarificationWaiter(requestID string) {
+	if requestID == "" {
+		return
+	}
+	b.notifMu.Lock()
+	defer b.notifMu.Unlock()
+	if b.clarifyWaiters == nil {
+		b.clarifyWaiters = map[string]bool{}
+	}
+	b.clarifyWaiters[requestID] = true
+}
+
+// ClarificationRef resolves a clarification requestId to its session/agent.
+func (b *Bridge) ClarificationRef(requestID string) (clarificationRef, bool) {
+	b.notifMu.Lock()
+	defer b.notifMu.Unlock()
+	ref, ok := b.clarifications[requestID]
+	return ref, ok
+}
+
+// HasClarificationWaiter reports whether a live online waiter or connector
+// return path is registered for the clarification requestId.
+func (b *Bridge) HasClarificationWaiter(requestID string) bool {
+	b.notifMu.Lock()
+	defer b.notifMu.Unlock()
+	return b.clarifyWaiters[requestID]
+}
+
+// ClarificationRequestID returns the active clarification requestId for a
+// session (used by hook intake to reuse one stable id across repeated frames).
+func (b *Bridge) ClarificationRequestID(sessionID string) string {
+	b.notifMu.Lock()
+	defer b.notifMu.Unlock()
+	return b.clarifyBySess[sessionID]
+}
+
+// PublishClarification broadcasts one clarification_request event once per
+// session entering awaiting_input, and records the requestId→session mapping.
+func (b *Bridge) PublishClarification(sessionID, agentKind, requestID, question, cwd string) {
+	if sessionID == "" || !b.claimNotification("clarification", sessionID, acpclient.StatusAwaitingInput, false) {
+		return
+	}
+	if requestID == "" {
+		requestID = b.ClarificationRequestID(sessionID)
+	}
+	if requestID == "" {
+		requestID = clarificationRequestID(sessionID)
+	}
+	if agentKind == "" {
+		agentKind = b.agentKindFor(sessionID)
+	}
+	b.notifMu.Lock()
+	if b.clarifications == nil {
+		b.clarifications = map[string]clarificationRef{}
+	}
+	if b.clarifyBySess == nil {
+		b.clarifyBySess = map[string]string{}
+	}
+	b.clarifications[requestID] = clarificationRef{sessionID: sessionID, agentKind: agentKind}
+	b.clarifyBySess[sessionID] = requestID
+	b.notifMu.Unlock()
+
+	b.broadcast(map[string]any{
+		"type":       "clarification_request",
+		"ts":         time.Now().Unix(),
+		"requestId":  requestID,
+		"sessionId":  sessionID,
+		"agentKind":  agentKind,
+		"question":   question,
+		"cwd":        cwd,
+	})
+	b.recordUIEvent(UIEvent{Type: "clarification_request", SessionID: sessionID,
+		Agent: agentRef(agentKind),
+		Payload: map[string]any{
+			"requestId": requestID, "sessionId": sessionID, "agentKind": agentKind,
+			"question": question, "cwd": cwd,
+		}})
+}
+
+// PublishSessionEnd broadcasts one session_end event for a terminal status,
+// deduplicated by sessionId+status, and clears the clarification dedup state.
+func (b *Bridge) PublishSessionEnd(sessionID, status, agentKind, summary string) {
+	if sessionID == "" || status == "" || !b.claimNotification("session_end", sessionID, status, true) {
+		return
+	}
+	if agentKind == "" {
+		agentKind = b.agentKindFor(sessionID)
+	}
+	b.broadcast(map[string]any{
+		"type":      "session_end",
+		"ts":        time.Now().Unix(),
+		"sessionId": sessionID,
+		"status":    status,
+		"agentKind": agentKind,
+		"summary":   summary,
+	})
+	b.recordUIEvent(UIEvent{Type: "session_end", SessionID: sessionID,
+		Agent: agentRef(agentKind),
+		Payload: map[string]any{
+			"sessionId": sessionID, "status": status, "agentKind": agentKind,
+			"summary": summary,
+		}})
+}
+
+// clarificationRequestID derives a stable "clr_<hash>" id from sessionId.
+func clarificationRequestID(sessionID string) string {
+	sum := sha256.Sum256([]byte(sessionID))
+	return "clr_" + hex.EncodeToString(sum[:4])
 }
 
 // Register installs an adapter under its agent kind.
@@ -657,6 +880,27 @@ func (b *Bridge) ResolveAgentResponse(resp AgentResponse) {
 	b.recordUIEvent(UIEvent{Type: "task",
 		Agent:   agentRef(resp.AgentKind),
 		Payload: map[string]any{"action": "finished", "request_id": resp.RequestID, "error": resp.Error}})
+	// PRD v0.5 O4: persist a resolution marker for clarification requests so
+	// a page reload can rebuild the queue without resurrecting answered
+	// cards. Clarification ids carry the "clr_" prefix (clarificationRequestID);
+	// recording here covers BOTH answer paths (phone/console answer API and
+	// the connector's /api/agent-responses).
+	if strings.HasPrefix(resp.RequestID, "clr_"){
+		sessionID := ""
+		if ref, ok := b.ClarificationRef(resp.RequestID); ok {
+			sessionID = ref.sessionID
+		}
+		b.broadcast(map[string]any{
+			"type":      "clarification_resolved",
+			"ts":        time.Now().Unix(),
+			"sessionId": sessionID,
+			"requestId": resp.RequestID,
+			"delivered": resp.Error == "",
+		})
+		b.recordUIEvent(UIEvent{Type: "clarification_resolved", SessionID: sessionID,
+			Agent:   agentRef(resp.AgentKind),
+			Payload: map[string]any{"requestId": resp.RequestID, "delivered": resp.Error == ""}})
+	}
 }
 
 // newAgentRequestID generates a random Hub→agent request id.

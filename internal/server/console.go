@@ -189,6 +189,167 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"agents": agents})
 }
 
+// agentConfigRoster is the OpenRouter Top 7 priority list (PRD §3.6.1). The
+// static attach/status fields mirror the PRD; it is informational only and
+// never drives registration (that is the config table's job). O6 (v0.5):
+// verified rows carry the official kind + attach fields so the settings page
+// can prefill the config form; the commands match the agenthub-connect usage
+// pinned in internal/acpclient/acp_kinds.go. pi/Strix stay pending (N1): no
+// official command is offered, and the third-party adapters stay out of scope.
+var agentConfigRoster = []map[string]any{
+	{"name": "Hermes Agent", "tokens": "2.25T", "ratio": "22.1%", "attach": "acp-connector", "status": "verified", "kind": "hermes", "attachMode": "acp-connector", "connectCommand": "agenthub-connect -agent-kind hermes -- hermes acp"},
+	{"name": "pi", "tokens": "2.12T", "ratio": "42.9%", "attach": "rpc (待评估)", "status": "pending"},
+	{"name": "Claude Code", "tokens": "2.0T", "ratio": "62.5%", "attach": "hook", "status": "verified", "kind": "claude_code", "attachMode": "hook", "hookEvent": "Notification / SessionEnd"},
+	{"name": "Kilo Code", "tokens": "896B", "ratio": "71.3%", "attach": "acp-connector", "status": "verified", "kind": "kilo_code", "attachMode": "acp-connector", "connectCommand": "agenthub-connect -agent-kind kilo_code -- kilo acp"},
+	{"name": "Strix", "tokens": "604B", "ratio": "77.3%", "attach": "MCP (待评估)", "status": "pending"},
+	{"name": "DeepSeek Harness", "tokens": "459B", "ratio": "81.8%", "attach": "acp-connector", "status": "verified", "kind": "deepseek_harness", "attachMode": "acp-connector", "connectCommand": "agenthub-connect -agent-kind deepseek_harness -- dsh acp"},
+	// Codex status events are unconfirmed (PRD 附录/D5): hook approval intake
+	// only, so no hookEvent is offered for prefill.
+	{"name": "Codex", "tokens": "411B", "ratio": "85.8%", "attach": "hook", "status": "verified", "kind": "codex", "attachMode": "hook"},
+}
+
+// handleListAgentConfigs serves both the registered config rows and the static
+// priority roster (PRD §3.5.2 / §3.6.1). O1 (v0.5): every config row gains a
+// `connected` flag read from the live bridge registry, so "登记" and "接入"
+// are honestly distinct states in the UI.
+func (s *Server) handleListAgentConfigs(w http.ResponseWriter, r *http.Request) {
+	configs, err := s.store.ListAgentConfigs(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if configs == nil {
+		configs = []*acpclient.AgentConfig{}
+	}
+	connected := map[string]bool{}
+	for _, c := range configs {
+		if s.bridge.KindConnected(c.Kind) {
+			connected[c.Kind] = true
+		}
+	}
+	views := make([]map[string]any, 0, len(configs))
+	for _, c := range configs {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			continue
+		}
+		m["connected"] = connected[c.Kind]
+		views = append(views, m)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"configs": views,
+		"roster":  agentConfigRoster,
+	})
+}
+
+// handleCreateAgentConfig validates and stores one config. Duplicate kind or
+// invalid attachMode returns a structured code the UI can render verbatim.
+func (s *Server) handleCreateAgentConfig(w http.ResponseWriter, r *http.Request) {
+	var body acpclient.AgentConfig
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		return
+	}
+	body.Kind = strings.TrimSpace(body.Kind)
+	if body.Kind == "" {
+		writeErrorC(w, http.StatusBadRequest, "kind_required", "kind 不能为空")
+		return
+	}
+	if body.AttachMode != "acp-connector" && body.AttachMode != "hook" {
+		writeErrorC(w, http.StatusBadRequest, "attach_mode_invalid", "attachMode 必须是 acp-connector 或 hook")
+		return
+	}
+	if s.store.EnsureAgentConfigExists(r.Context(), body.Kind) {
+		writeErrorC(w, http.StatusConflict, "kind_exists", "该 Agent 已接入")
+		return
+	}
+	now := time.Now().Unix()
+	body.CreatedAt, body.UpdatedAt = now, now
+	if body.DisplayName == "" {
+		body.DisplayName = body.Kind
+	}
+	// Connectors whose command cannot be verified yet are saved but flagged
+	// unverified (Gate1 D2); hook-only configs cannot produce all three events.
+	if body.Status == "" {
+		body.Status = "verified"
+	}
+	if body.AttachMode == "hook" {
+		body.Status = "unverified"
+	}
+	if err := s.store.UpsertAgentConfig(r.Context(), &body); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.broadcastChange("agent-configs.changed", body.Kind)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": body})
+}
+
+// handleUpdateAgentConfig toggles enabled (and optional display fields) for
+// one config. Only fields present in the JSON body are applied.
+func (s *Server) handleUpdateAgentConfig(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	old, err := s.store.GetAgentConfig(r.Context(), kind)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "unknown agent config "+kind)
+		return
+	}
+	var patch struct {
+		DisplayName    *string `json:"displayName"`
+		Enabled        *bool   `json:"enabled"`
+		ConnectCommand *string `json:"connectCommand"`
+		HookEvent      *string `json:"hookEvent"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&patch); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		return
+	}
+	if patch.DisplayName != nil {
+		old.DisplayName = *patch.DisplayName
+	}
+	if patch.Enabled != nil {
+		old.Enabled = *patch.Enabled
+	}
+	if patch.ConnectCommand != nil {
+		old.ConnectCommand = *patch.ConnectCommand
+	}
+	if patch.HookEvent != nil {
+		old.HookEvent = *patch.HookEvent
+	}
+	old.UpdatedAt = time.Now().Unix()
+	if err := s.store.UpsertAgentConfig(r.Context(), old); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.broadcastChange("agent-configs.changed", kind)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": old})
+}
+
+// handleDeleteAgentConfig removes one config. Registered adapters for a
+// deleted kind are not unregistered here (Bridge has no Remove); new events
+// simply stop being persisted as configs. Existing in-flight events continue.
+func (s *Server) handleDeleteAgentConfig(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	ok, err := s.store.DeleteAgentConfig(r.Context(), kind)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		if r.Header.Get(idempotencyHeader) != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alreadyDeleted": true})
+			return
+		}
+		writeError(w, http.StatusNotFound, "unknown agent config "+kind)
+		return
+	}
+	s.broadcastChange("agent-configs.changed", kind)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 // handleRules exposes the policy rule table (PRD F3 / EVENT_MODEL v0.2
 // §3.1): rules created by allow_session / allow_always verdicts.
 func (s *Server) handleRules(w http.ResponseWriter, r *http.Request) {
@@ -796,11 +957,34 @@ func (s *Server) handleSessionContinue(w http.ResponseWriter, r *http.Request) {
 // agent-kind adapter → gate (rules → memory → risk → human) → wait for the
 // verdict (or time out, failing closed) → return the verdict as JSON.
 func (s *Server) handleHookIntake(w http.ResponseWriter, r *http.Request) {
-	var in acpclient.HookIntake
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+	raw := readHookBody(w, r)
+	if raw == nil {
+		return
+	}
+	var eventType struct {
+		EventType string `json:"eventType"`
+		Event     string `json:"event"`
+	}
+	if err := json.Unmarshal(raw, &eventType); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
+	kind := strings.TrimSpace(eventType.EventType)
+	if kind == "" {
+		kind = strings.TrimSpace(eventType.Event)
+	}
+	// PRD §3.3/§3.4 + design T7: status-only hooks never enter IntakeToolCall.
+	if kind == "clarification" || kind == "session_end" {
+		s.handleHookStatusEvent(w, r.Context(), raw, kind)
+		return
+	}
+	var in acpclient.HookIntake
+	if err := json.Unmarshal(raw, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return
+	}
+	// O1 pill: a hook call proves the agent process is live for this kind.
+	s.bridge.TouchHookKind(in.AgentKindOr(acpclient.AgentKindClaudeCode))
 	// A Claude Code hook reports its own session UUID, while the task page
 	// tracks the same tool call under task-<id>. Without normalization the
 	// same Write produces two approval cards and the decision delivered to
@@ -838,6 +1022,62 @@ func (s *Server) handleHookIntake(w http.ResponseWriter, r *http.Request) {
 		"rule_scope": dec.RuleScope,
 		"note":       dec.Note,
 	})
+}
+
+// readHookBody caps the hook payload once so status events and tool-call
+// intake share one decode boundary.
+func readHookBody(w http.ResponseWriter, r *http.Request) []byte {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return nil
+	}
+	return raw
+}
+
+// handleHookStatusEvent turns a Claude Code Notification (clarification) or
+// SessionEnd (session_end) hook into the same normalized events as ACP
+// session/update, deduplicated by sessionId+status on the bridge.
+func (s *Server) handleHookStatusEvent(w http.ResponseWriter, ctx context.Context, raw []byte, eventType string) {
+	var in acpclient.HookIntake
+	_ = json.Unmarshal(raw, &in)
+	in.SessionID = s.canonicalHookSessionID(ctx, &in)
+	agentKind := in.AgentKindOr(acpclient.AgentKindClaudeCode)
+	s.bridge.TouchHookKind(agentKind) // O1 pill
+	var payload struct {
+		RequestID string `json:"requestId"`
+		Question  string `json:"question"`
+		Message   string `json:"message"`
+		Status    string `json:"status"`
+		Summary   string `json:"summary"`
+		Reason    string `json:"reason"`
+	}
+	_ = json.Unmarshal(raw, &payload)
+	switch eventType {
+	case "clarification":
+		question := payload.Question
+		if question == "" {
+			question = payload.Message
+		}
+		if question == "" {
+			question = payload.Reason
+		}
+		s.bridge.PublishClarification(in.SessionID, agentKind, payload.RequestID, question, in.Cwd)
+	case "session_end":
+		status := payload.Status
+		if status == "" {
+			status = acpclient.StatusCompleted
+		}
+		summary := contentSnippet(payload.Summary, 120)
+		if summary == "" {
+			summary = contentSnippet(payload.Message, 120)
+		}
+		if summary == "" {
+			summary = contentSnippet(payload.Reason, 120)
+		}
+		s.bridge.PublishSessionEnd(in.SessionID, status, agentKind, summary)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "eventType": eventType})
 }
 
 // canonicalHookSessionID resolves a hook-reported session UUID to the task

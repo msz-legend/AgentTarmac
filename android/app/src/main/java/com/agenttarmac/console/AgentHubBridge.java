@@ -10,6 +10,8 @@ public final class AgentHubBridge {
         void requestRescan();
         void notifyApproval(String payloadJson);
         void cancelApproval(String requestId);
+        void notifyClarification(String payloadJson);
+        void notifySessionEnd(String payloadJson);
     }
 
     private final PairingStore store;
@@ -55,5 +57,17 @@ public final class AgentHubBridge {
     @JavascriptInterface
     public void cancelApproval(String requestId) {
         callbacks.cancelApproval(requestId == null ? "" : requestId);
+    }
+
+    /** 弹出「需要澄清」系统通知（payload: {requestId,sessionId,agentKind,question,cwd}）。 */
+    @JavascriptInterface
+    public void notifyClarification(String payloadJson) {
+        callbacks.notifyClarification(payloadJson == null ? "" : payloadJson);
+    }
+
+    /** 弹出「会话结束」系统通知（payload: {sessionId,status,agentKind,summary}）。 */
+    @JavascriptInterface
+    public void notifySessionEnd(String payloadJson) {
+        callbacks.notifySessionEnd(payloadJson == null ? "" : payloadJson);
     }
 }

@@ -23,6 +23,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -590,7 +591,8 @@ func (c *Connector) wsLoop(ctx context.Context) error {
 }
 
 func (c *Connector) wsOnce(ctx context.Context) error {
-	wsURL := strings.Replace(c.cfg.DaemonURL, "http", "ws", 1) + "/ws?token=" + c.cfg.Token
+	wsURL := strings.Replace(c.cfg.DaemonURL, "http", "ws", 1) + "/ws?token=" + c.cfg.Token +
+		"&role=connector&kind=" + url.QueryEscape(c.cfg.AgentKind)
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURL, nil)
 	if err != nil {
 		return err

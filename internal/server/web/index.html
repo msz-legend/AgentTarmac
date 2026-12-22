@@ -236,6 +236,31 @@ details.ev.tool-ev[open] .ev-detail{display:none}
 .btn.tgl{min-width:52px;font-variant-numeric:tabular-nums}
 .btn.tgl.on{border-color:var(--amber-dim);color:var(--amber)}
 
+/* local agent configs + clarification cards */
+.agent-config-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.agent-config-table th,.agent-config-table td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.agent-config-table th{color:var(--muted);font-weight:600;font-size:11.5px;background:var(--surface2)}
+.agent-config-table tr:last-child td{border-bottom:0}
+.agent-config-table .t2{max-width:420px}
+.tag-pending{color:var(--amber);border-color:var(--amber-dim)}
+.tag-pending .dot{background:var(--amber)}
+.tag-unverified{color:var(--violet);border-color:var(--violet)}
+.tag-unverified .dot{background:var(--violet)}
+.cfg-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;padding:12px 16px}
+.cfg-form label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:11.5px}
+.cfg-form input,.cfg-form select{background:#171310;border:1px solid var(--line);border-radius:7px;color:var(--ink);padding:8px 9px;font:inherit;font-size:12.5px;min-width:0}
+.cfg-form .cfg-checkbox{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:12.5px}
+.cfg-form .cfg-checkbox input{width:auto}
+.cfg-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px}
+.cfg-error{grid-column:1/-1;min-height:16px;color:var(--red);font-size:12px}
+.cfg-hint{grid-column:1/-1;color:var(--muted);font-size:11.5px;border-left:2px solid var(--line);padding-left:8px}
+.clarification-card{border-left-color:var(--violet)}
+.clarification-card.sel{border-color:var(--violet);border-left-color:var(--violet);background:var(--surface2)}
+.clarification-card .clarification-input{margin-top:8px;min-height:64px;font-size:12.5px}
+.clarification-card .modal-actions{margin-top:8px}
+.clarification-result{color:var(--green);margin-top:8px}
+.clarification-result.warn{color:var(--amber)}
+
 /* statusline */
 .statusline{
   display:flex;align-items:center;gap:14px;padding:0 14px;
@@ -684,6 +709,41 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
             </div>
           </div>
         </div></div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span class="panel-title" data-i18n="set.agentConfigs">本地 Agent 接入</span>
+            <button class="btn" id="btnAgentConfigsRefresh" data-i18n="task.refresh">刷新</button>
+          </div>
+          <div class="panel-body" id="agentConfigBody"><div class="empty" data-i18n="empty.none">暂无数据</div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title" data-i18n="set.rosterTop">OpenRouter Top 7 名单</span></div>
+          <div class="panel-body" id="agentRosterBody"><div class="empty" data-i18n="empty.none">暂无数据</div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title" data-i18n="set.addAgentConfig">添加配置</span></div>
+          <div class="panel-body">
+            <form class="cfg-form" id="agentConfigForm">
+              <label>kind<input id="cfgKind" type="text" data-no-i18n placeholder="my_agent" autocomplete="off" spellcheck="false"></label>
+              <label>displayName<input id="cfgDisplayName" type="text" data-no-i18n placeholder="My Agent" autocomplete="off" spellcheck="false"></label>
+              <label>attachMode
+                <select id="cfgAttachMode" data-no-i18n>
+                  <option value="acp-connector">acp-connector</option>
+                  <option value="hook">hook</option>
+                </select>
+              </label>
+              <label id="labelCfgConnect">connectCommand<input id="cfgConnectCommand" type="text" data-no-i18n placeholder="agenthub-connect -agent-kind my_agent …" autocomplete="off" spellcheck="false"></label>
+              <label id="labelCfgHook" style="display:none">hookEvent<input id="cfgHookEvent" type="text" data-no-i18n placeholder="Notification / SessionEnd" autocomplete="off" spellcheck="false"></label>
+              <div id="cfgModeHint" class="cfg-hint" style="display:none" data-i18n="hook 模式：仅审批事件可感知，澄清/结束状态待验证"></div>
+              <label class="cfg-checkbox"><input id="cfgEnabled" type="checkbox">enabled</label>
+              <div id="cfgError" class="cfg-error" role="alert" data-no-i18n></div>
+              <div class="cfg-actions"><button class="btn primary" type="submit" data-i18n="set.addConfigSubmit">添加配置</button></div>
+            </form>
+          </div>
+        </div>
       </section>
 
     </main>
@@ -952,7 +1012,32 @@ const ROWS = [
 ["内嵌终端不可用","Embedded terminal unavailable","埋め込みターミナルは利用不可"],
 ["已断开 · 重试","Disconnected · retry","切断 · 再試行"],
 ["返回会话","Back to sessions","セッションへ戻る"],
-    ["终端连接失败","Terminal connection failed","ターミナル接続に失敗しました"],
+["需要澄清","Needs clarification","澄清が必要"],
+["待确认","Pending confirmation","確認待ち"],
+["回答","Answer","回答"],
+["回答已提交","Answer submitted","回答を送信しました"],
+["输入回答…","Enter your answer…","回答を入力…"],
+["提交","Submit","送信"],
+["请输入回答","Enter an answer first","回答を入力してください"],
+["本地 Agent 接入","Local agent integrations","ローカル Agent 連携"],
+["OpenRouter Top 7 名单","OpenRouter Top 7 roster","OpenRouter Top 7 一覧"],
+["添加配置","Add config","設定を追加"],
+["配置已添加","Config added","設定を追加しました"],
+["未连接","Not connected","未接続"],
+["启用=允许该 kind 的事件进入提示链路；实际接入仍需运行连接命令","Enabling only lets this kind's events enter the notification pipeline; the agent still must be connected via the connect command","有効化は通知パイプラインへの許可のみ。接続には接続コマンドの実行が必要です"],
+["待确认，暂不提供官方接入命令","Pending review — no official connect command is offered yet","確認待ち：公式接続コマンドは未提供です"],
+["已预填官方接入信息，确认后提交","Official connect fields prefilled — review, then submit","公式接続情報をプリフィルしました。確認後に送信してください"],
+["该名单项暂无官方 kind，待确认","This roster item has no official kind yet (pending review)","この項目には公式 kind がまだありません（確認待ち）"],
+["hook 模式：仅审批事件可感知，澄清/结束状态待验证","Hook mode: only approval events are observable; clarification/end states pending verification","フックモード：承認イベントのみ検知可能。澄清/終了状態は検証待ち"],
+["配置已启用","Config enabled","設定を有効にしました"],
+["配置已停用","Config disabled","設定を無効にしました"],
+["配置已删除","Config deleted","設定を削除しました"],
+["该澄清请求已不在列表中","That clarification is no longer in the list","その澄清リクエストは一覧にありません"],
+["kind 不能为空","kind cannot be empty","kind は必須です"],
+["kind 已存在 / 已接入","kind already exists / is attached","kind は既に登録済みです"],
+["attachMode 非法：仅支持 acp-connector 或 hook","Invalid attachMode: only acp-connector or hook are supported","attachMode が不正です：acp-connector または hook のみ対応"],
+["回答已记录，等待 agent 侧支持","Answer recorded — awaiting agent-side delivery support","回答は記録しました。エージェント側の対応待ちです"],
+["终端连接失败","Terminal connection failed","ターミナル接続に失敗しました"],
 ["查看会话","View session","セッションを表示"],
 ["疑似失联","stale (no heartbeat)","応答なし（疑い）"],
 ["会话详情","Session details","セッション詳細"],
@@ -1054,6 +1139,7 @@ const ROWS = [
 const KV = {
   en:{
     "nav.board":"Board","nav.desk":"Desk","nav.sessions":"Sessions","nav.tasks":"Tasks","nav.stream":"Stream","nav.rules":"Rules","nav.settings":"Settings","nav.terminal":"Terminal","brand.sub":"· Clearance",
+    "set.agentConfigs":"Local agent integrations","set.rosterTop":"OpenRouter Top 7 roster","set.addAgentConfig":"Add config","set.addConfigSubmit":"Add config",
     "board.title":"Board overview","desk.title":"Clearance desk","desk.keys":"Keys work on this page only: ↑/k previous, ↓/j next, 1 allow once, 2 allow for session, 3 allow always, 4 deny.","sessions.title":"Sessions","stream.title":"Event stream","rules.title":"Allow rules","settings.title":"Settings",
     "panel.agents":"Agent roster","panel.pending":"Pending approvals","panel.recent":"Recent events","cont.title":"Continue this session",
     "board.sub":"Every agent on this machine — state, pending approvals and recent events on one screen.",
@@ -1101,6 +1187,7 @@ const KV = {
   },
   ja:{
     "nav.board":"ボード","nav.desk":"デスク","nav.sessions":"セッション","nav.tasks":"タスク","nav.stream":"履歴","nav.rules":"ルール","nav.settings":"設定","brand.sub":"· クリアランス",
+    "set.agentConfigs":"ローカル Agent 連携","set.rosterTop":"OpenRouter Top 7 一覧","set.addAgentConfig":"設定を追加","set.addConfigSubmit":"設定を追加",
     "tasks.title":"タスク","tasks.sub":"完全管理のディスパッチ：Agent を選び → タスクを送り → 実行を観察 → 承認 → 完了。Hub から出ません（D13）。",
     "board.title":"全体ステータス","desk.title":"承認デスク","desk.keys":"キーはこのページのみ有効：↑/k 前へ、↓/j 次へ、1 一回許可、2 セッション内許可、3 常に許可、4 拒否。","sessions.title":"セッション","stream.title":"イベントストリーム","rules.title":"承認ルール","settings.title":"設定",
     "panel.agents":"Agent 一覧","panel.pending":"承認待ちリクエスト","panel.recent":"最近のイベント","cont.title":"このセッションを続行",
@@ -1240,6 +1327,9 @@ function setLang(l){
 const BOOT_HASH = location.hash;
 const S = {
   events: [], sessions: [], agents: [], rules: [],
+  agentConfigs: [], agentRoster: [],
+  clarifications: new Map(),      // requestId -> clarification payload/status
+  notifiedSessionEnds: new Set(), // sessionId + status -> notified once
   pending: new Map(),     // request_id -> payload
   resolvedIds: new Set(), // keeps replays from resurrecting stale entries
   confirmArm: new Set(),  // allow_always double-confirm (decision B)
@@ -1528,6 +1618,12 @@ function friendlyError(err){
   // P2-10 ③: stable server codes localize before any prose matching.
   const code = (err && err.code) || "";
   if (code === "conflict" || code === "rule_exists") return t("操作冲突：对象状态已变化，请刷新后重试") + "（" + raw + "）";
+  if (code === "agent_config_kind_required") return "kind 不能为空";
+  if (code === "agent_config_kind_exists") return "kind 已存在 / 已接入";
+  if (code === "agent_config_invalid_attach_mode") return "attachMode 非法：仅支持 acp-connector 或 hook";
+  if (/kind.*(empty|required)/i.test(raw) || /kind.*为空/.test(raw)) return "kind 不能为空";
+  if (/kind.*(exists|duplicate|already)/i.test(raw) || /kind.*(已存在|已接入|重复)/.test(raw)) return "kind 已存在 / 已接入";
+  if (/attach.?mode.*(invalid|unsupported)/i.test(raw) || /attachMode.*非法/.test(raw)) return "attachMode 非法：仅支持 acp-connector 或 hook";
   if (code === "terminal_unavailable") return t("该会话当前无法打开终端") + "：" + raw;
   if (code === "fork_not_continuable") return t("分叉副本无法继续") + "：" + raw;
   if (/CLI not found in PATH/i.test(raw)) return t("未找到 CLI：请安装对应 Agent 命令行工具并加入 PATH") + "（" + raw + "）";
@@ -1605,12 +1701,24 @@ function connect(){
       S.wsReconnectPending = false; S.wsEverConnected = true;
       if (reconnect) {
         refreshRules(); refreshApprovalMemory(); refreshApprovals(); refreshTasks(); refreshSessions();
+        refreshAgentConfigs(); // O1: 已连接/未连接 pill tracks the live bridge
         loadEventHistory(true);
       } else { refreshRules(); refreshApprovalMemory(); refreshApprovals(); }
       return;
     }
     if (m && m.type === "rules.changed") { refreshRules(); refreshApprovalMemory(); }
     if (m && m.type === "approval-memory.changed") refreshApprovalMemory();
+    if (m && (m.type === "clarification_request" || m.type === "clarification.request")){
+      const p = m.params || m.payload || {};
+      const c = {
+        requestId: p.requestId || m.requestId || "",
+        sessionId: p.sessionId || m.sessionId || "",
+        agentKind: p.agentKind || m.agentKind || m.agent_kind || "",
+        question: p.question || m.question || "",
+        cwd: p.cwd || m.cwd || "",
+      };
+      if (c.requestId) onClarification(c);
+    }
     const e = wsToEvent(m);
     if (e) { e.event_id = m.event_id || e.event_id || (m.seq ? "ws_" + m.seq : ""); e.seq = m.seq || 0; onEvent(e, false); }
   };
@@ -1631,6 +1739,30 @@ function wsToEvent(m){
       rule_scope: m.decision === "allow_session" ? "session" : (m.decision === "allow_always" || m.decision === "reject_always") ? "always" : "none",
     }};
   }
+  if (m.type === "session/update"){
+    const p = m.params || m.payload || {};
+    return {ts, type:"status", agent:m.agentKind ? {kind:m.agentKind} : undefined,
+      session_id:p.sessionId || p.session_id || "",
+      payload:{state: mapState(p.status, p.isComplete), status:p.status, isComplete:p.isComplete,
+        content:p.content, summary:p.summary || p.content, plan:p.plan}};
+  }
+  // O3 (PRD v0.5): the bridge broadcasts a dedicated session_end envelope per
+  // terminal status. Map it onto a status event that keeps the RAW status so
+  // notifySessionEnd can match its whitelist (mapState folds closed/completed
+  // into "finished", which previously silenced completed/closed sessions).
+  if (m.type === "session_end"){
+    return {ts, type:"status", agent:m.agentKind ? {kind:m.agentKind} : undefined,
+      session_id:m.sessionId || "",
+      payload:{state: mapState(m.status, true), status:m.status, isComplete:true,
+        content:m.summary, summary:m.summary}};
+  }
+  // O4 (PRD v0.5): resolution marker broadcast on the answer path. Supports
+  // both the WS broadcast envelope and the UIEvent ring replay shape.
+  if (m.type === "clarification_resolved"){
+    const p = m.payload || {};
+    return {ts, type:"clarification_resolved", session_id:m.sessionId || p.sessionId || "",
+      payload:{request_id: m.requestId || p.requestId || "", delivered: m.delivered !== false && p.delivered !== false}};
+  }
   if (m.type === "agent.request") return {ts, type:"task", payload:{action:"dispatch", method:m.method, request_id:m.requestId}};
   if (m.type === "agent.response") return {ts, type:"task", payload:{action:"finished", request_id:m.requestId}};
   if (m.type === "task.event"){ return m.event || null; } // live task events (R2-F2)
@@ -1648,7 +1780,7 @@ function wsToEvent(m){
       question: p.question, task_id: p.taskId || p.task_id, task_prompt: p.taskPrompt || p.task_prompt,
       session_title: p.sessionTitle || p.session_title, session_cwd: p.sessionCwd || p.session_cwd,
       recent_messages: p.recentMessages || p.recent_messages || [], options: p.options || []}};
-    if (m.method === "session/update") return {ts, type:"status", agent:ag, session_id:p.sessionId, payload:{state: mapState(p.status, p.isComplete), content:p.content, plan:p.plan}};
+    if (m.method === "session/update") return {ts, type:"status", agent:ag, session_id:p.sessionId, payload:{state: mapState(p.status, p.isComplete), status:p.status, isComplete:p.isComplete, content:p.content, summary:p.summary || p.content, plan:p.plan}};
     if (m.method === "tool_call/approved" || m.method === "tool_call/rejected")
       return {ts, type:"tool_call", agent:ag, session_id:p.sessionId, payload:{tool:p.name, call_id:p.toolCallId, action: m.method === "tool_call/approved" ? "approved" : "rejected"}};
     return null;
@@ -1720,8 +1852,20 @@ function onEvent(e, replay){
     // Approval memory changes on the server; refresh the rules view so it
     // does not stay stale until a manual page reload (PM-REVIEW P1-3).
     if (p.rule_scope === "session" || p.rule_scope === "always") refreshRules();
+  } else if (e.type === "clarification_resolved"){
+    // O4 (PRD v0.5): the answer landed via another client (phone) or an
+    // older path — fold the marker into the open card instead of leaving a
+    // stale, still-answerable clarification in the queue.
+    const c = S.clarifications.get(e.payload?.request_id || e.payload?.requestId || "");
+    if (c && !c.answered){
+      c.answered = true;
+      c.delivered = e.payload?.delivered !== false;
+      c.result = c.delivered ? t("回答已提交") : t("回答已记录，等待 agent 侧支持");
+      renderQueue();
+    }
   } else if (e.type === "status"){
     upsertSessionFromEvent(e);
+    if (!replay) notifySessionEnd(e);
   } else if (e.type === "task" && e.payload && e.payload.task_id){
     refreshTasks();
   }
@@ -1785,7 +1929,7 @@ const pillFor = st => {
   return `<span class="pill ${m[st]||""}"><span class="dot"></span>${esc(stateLabel(st))}</span>`;
 };
 
-function renderAll(){ renderCounts(); renderQueue(); renderBoard(); renderSessions(); renderTasks(); renderTimeline(); renderRules(); renderApprovalMemory(); renderApprovals(); renderNotify(); renderStatusline(); }
+function renderAll(){ renderCounts(); renderQueue(); renderBoard(); renderSessions(); renderTasks(); renderTimeline(); renderRules(); renderApprovalMemory(); renderApprovals(); renderNotify(); renderStatusline(); renderAgentConfigs(); }
 
 async function refreshTasks(){
   try {
@@ -1914,19 +2058,24 @@ function updateRosterSeg(){
 function renderQueue(){
   const box = $("#queue");
   const list = [...S.pending.values()];
-  const html = !list.length
+  const clarifications = [...S.clarifications.values()];
+  const html = !list.length && !clarifications.length
     ? `<div class="empty">${esc(t("放行队列已清空 · 新请求会即时出现在这里"))}</div>`
-    : list.map(r => stripHTML(r)).join("");
+    : clarifications.map(clarificationHTML).join("") + list.map(r => stripHTML(r)).join("");
   // P2-9 ②③: rebuild only on real change; keep focus, caret and scroll so
   // rapid j/k navigation and typing never lose their place.
   if (box.__lastHtml === html){ updateHash(); return; }
   const active = document.activeElement;
   const activeId = (active && box.contains(active) && active.dataset && active.dataset.id) || "";
+  const activeClarificationId = (active && box.contains(active) && active.dataset && active.dataset.clarificationId) || "";
   const scroll = box.scrollTop;
   box.innerHTML = html;
   box.__lastHtml = html;
   box.scrollTop = scroll;
-  if (activeId){
+  if (activeClarificationId){
+    const el = box.querySelector(`[data-clarification-id="${CSS.escape(activeClarificationId)}"] textarea`);
+    if (el){ try { el.focus({preventScroll:true}); } catch(e){} }
+  } else if (activeId){
     const el = box.querySelector(`[data-id="${CSS.escape(activeId)}"]`);
     if (el){ try { el.focus({preventScroll:true}); } catch(e){} }
   }
@@ -1943,6 +2092,34 @@ const OPT_LABEL = {
   reject_always: "永久拒绝"
 };
 
+function clarificationHTML(c){
+  const sel = S.selectedClarification === c.requestId;
+  const agent = label(c.agentKind || "");
+  const q = c.question || "";
+  const result = c.result
+    ? `<div class="clarification-result ${c.delivered === false ? "warn" : ""}">${esc(c.result)}</div>` : "";
+  const input = c.answer
+    ? `<div class="strip-context"><div><span class="strip-label">${esc(t("回答"))}</span><div class="strip-context-line">${esc(c.answer)}</div></div></div>` : "";
+  const actions = c.answered
+    ? `<div class="clarification-result ${c.delivered === false ? "warn" : ""}">${esc(c.result || (c.delivered ? t("回答已提交") : "回答已记录，等待 agent 侧支持"))}</div>`
+    : `<textarea class="clarification-input" data-clarification-input="${esc(c.requestId)}" placeholder="${esc(t("输入回答…"))}" data-no-i18n>${esc(c.answer || "")}</textarea>
+       <div class="modal-actions"><button class="btn primary" data-action="submitClarification" data-id="${esc(c.requestId)}">${esc(t("提交"))}</button></div>`;
+  return `
+  <div class="strip clarification-card ${sel ? "sel" : ""}" data-clarification-id="${esc(c.requestId)}" tabindex="0" role="group">
+    <div class="strip-head">
+      <span class="strip-id" title="${esc(c.requestId)}">#${esc(String(c.requestId).replace(/^clr_/,"").slice(0,6))}</span>
+      <span class="strip-tool">${esc(agent)} · 需要澄清</span>
+      <span class="pill s-waiting_approval"><span class="dot"></span>${esc(t("待确认"))}</span>
+      <span class="strip-time">${esc(fmtTime(c.ts))}</span>
+    </div>
+    ${q ? `<div class="strip-context"><div><span class="strip-label">${esc(t("需要澄清"))}</span><div class="strip-context-line">${esc(q)}</div></div></div>` : ""}
+    <div class="strip-meta">${esc(c.sessionId || "")}${c.cwd ? "  ·  " + esc(c.cwd) : ""}</div>
+    ${input}
+    ${actions}
+  </div>`;
+}
+
+// stripHTML renders an approval card on the clearance desk.
 function stripHTML(r){
   const sel = S.selected === r.request_id;
   const tool = r.tool || "";
@@ -2004,6 +2181,190 @@ function stripHTML(r){
       </button>
     </div>` : `<div class="strip-meta" style="margin-top:8px"><strong>${esc(t("信息不完整 · 仅可查看"))}</strong> · ${esc(t("该请求来自重启前，需回到原窗口处理"))}</div>`}
   </div>`;
+}
+
+function onClarification(c){
+  if (!c || !c.requestId) return;
+  c.ts = c.ts || new Date().toISOString();
+  S.clarifications.set(c.requestId, c);
+  S.selectedClarification = c.requestId;
+  toast(t("需要澄清") + ": " + (c.question || c.requestId).slice(0, 60));
+  try {
+    const bridge = window.AgentHubBridge;
+    if (typeof bridge !== "undefined" && typeof bridge.notifyClarification === "function"){
+      bridge.notifyClarification(JSON.stringify({
+        requestId:c.requestId, sessionId:c.sessionId || "", agentKind:c.agentKind || "",
+        question:c.question || "", cwd:c.cwd || "",
+      }));
+    }
+  } catch(err){ /* bridge hiccups must never break the queue */ }
+  renderQueue();
+}
+
+async function submitClarification(requestId){
+  const c = S.clarifications.get(requestId);
+  if (!c || c.answered || c.submitting) return;
+  const box = $("#queue [data-clarification-id='" + CSS.escape(requestId) + "'] textarea");
+  const answer = box ? box.value.trim() : "";
+  if (!answer){ toast(t("请输入回答")); return; }
+  c.submitting = true;
+  c.answer = answer;
+  renderQueue();
+  try {
+    const j = await api("/api/clarifications/" + encodeURIComponent(requestId) + "/answer",
+      {method:"POST", body: JSON.stringify({answer}), idempotencyKey: "clarification-answer-" + requestId + "-" + crypto.randomUUID()});
+    c.answered = true;
+    c.delivered = j && j.delivered !== false;
+    c.result = c.delivered ? t("回答已提交") : "回答已记录，等待 agent 侧支持";
+    toast(c.result);
+  } catch(e){
+    c.result = friendlyError(e);
+    toast(c.result);
+  }
+  c.submitting = false;
+  renderQueue();
+}
+
+function notifySessionEnd(e){
+  const p = e.payload || {};
+  // O3 (PRD v0.5): judge on the RAW backend status. p.state is mapState's
+  // folded value ("finished"), which is not in the whitelist and used to
+  // swallow completed/closed sessions.
+  const status = p.status || "";
+  const complete = p.isComplete === true || p.is_complete === true;
+  if (!complete && !["completed", "failed", "closed"].includes(status)) return;
+  const sessionId = e.session_id || p.sessionId || "";
+  const agentKind = (e.agent && e.agent.kind) || p.agentKind || "";
+  const dedupeKey = String(sessionId) + "|" + String(status);
+  if (S.notifiedSessionEnds.has(dedupeKey)) return;
+  S.notifiedSessionEnds.add(dedupeKey);
+  try {
+    const bridge = window.AgentHubBridge;
+    if (typeof bridge !== "undefined" && typeof bridge.notifySessionEnd === "function"){
+      bridge.notifySessionEnd(JSON.stringify({sessionId, status, agentKind, summary: p.content || p.summary || ""}));
+    }
+  } catch(err){ /* bridge hiccups must never break event rendering */ }
+}
+
+function agentConfigError(err){
+  const code = (err && err.code) || "";
+  const raw = (err && err.message) || "";
+  if (code === "kind_required" || code === "agent_config_kind_required") return "kind 不能为空";
+  if (code === "kind_exists" || code === "agent_config_kind_exists" || code === "duplicate") return "kind 已存在 / 已接入";
+  if (code === "attach_mode_invalid" || code === "invalid_attach_mode" || code === "agent_config_invalid_attach_mode") return "attachMode 非法：仅支持 acp-connector 或 hook";
+  if (/kind.*(empty|required)/i.test(raw) || /kind.*为空/.test(raw)) return "kind 不能为空";
+  if (/kind.*(exists|duplicate|already)/i.test(raw) || /kind.*(已存在|已接入|重复)/.test(raw)) return "kind 已存在 / 已接入";
+  if (/attach.?mode.*(invalid|unsupported)/i.test(raw) || /attachMode.*非法/.test(raw)) return "attachMode 非法：仅支持 acp-connector 或 hook";
+  return friendlyError(err);
+}
+
+async function toggleAgentConfig(kind, enabled){
+  try {
+    await api("/api/agent-configs/" + encodeURIComponent(kind),
+      {method:"PUT", body: JSON.stringify({enabled:!!enabled}), idempotencyKey:"agent-config-toggle-" + kind + "-" + Date.now()});
+    toast(t(enabled ? "配置已启用" : "配置已停用"));
+    refreshAgentConfigs();
+  } catch(e){ toast(agentConfigError(e)); }
+}
+
+async function deleteAgentConfig(kind){
+  if (!window.confirm("确认删除配置 " + kind + "？")) return;
+  try {
+    await api("/api/agent-configs/" + encodeURIComponent(kind),
+      {method:"DELETE", idempotencyKey:"agent-config-del-" + kind + "-" + crypto.randomUUID()});
+    toast(t("配置已删除"));
+    refreshAgentConfigs();
+  } catch(e){ toast(agentConfigError(e)); }
+}
+
+// O5 (v0.5): attachMode field linkage — connector mode shows connectCommand,
+// hook mode shows hookEvent plus the approvals-only caveat.
+function syncCfgMode(){
+  const mode = $("#cfgAttachMode");
+  if (!mode) return;
+  const acp = mode.value === "acp-connector";
+  const lc = $("#labelCfgConnect"), lh = $("#labelCfgHook"), hint = $("#cfgModeHint");
+  if (lc) lc.style.display = acp ? "" : "none";
+  if (lh) lh.style.display = acp ? "none" : "";
+  if (hint) hint.style.display = acp ? "none" : "";
+}
+
+// O6 (v0.5): prefill the config form from a verified roster row. Prefill only
+// — the operator reviews and submits, so no config is ever created silently.
+function prefillAgentConfig(i){
+  const r = S.agentRoster[i];
+  if (!r || r.status === "pending") return;
+  if (!r.kind){ toast(t("该名单项暂无官方 kind，待确认")); return; }
+  $("#cfgKind").value = r.kind;
+  $("#cfgDisplayName").value = r.name || "";
+  $("#cfgAttachMode").value = r.attachMode || "acp-connector";
+  $("#cfgConnectCommand").value = r.connectCommand || "";
+  $("#cfgHookEvent").value = r.hookEvent || "";
+  if ($("#cfgEnabled")) $("#cfgEnabled").checked = true;
+  syncCfgMode();
+  try { const form = $("#agentConfigForm"); if (form && form.scrollIntoView) form.scrollIntoView({behavior:"smooth", block:"center"}); } catch(err){}
+  try { $("#cfgKind").focus(); } catch(err){}
+  toast(t("已预填官方接入信息，确认后提交"));
+}
+
+function renderAgentConfigs(){
+  const cfgBody = $("#agentConfigBody"), rosterBody = $("#agentRosterBody");
+  if (cfgBody){
+    const rows = S.agentConfigs.map(c => {
+      const unverified = c.status === "unverified";
+      const status = unverified ? `<span class="pill tag-unverified"><span class="dot"></span>事件暂不能被感知</span>`
+        : `<span class="pill"><span class="dot"></span>${esc(c.status || "—")}</span>`;
+      // O1 (v0.5): 登记(config 行) ≠ 接入(agent 进程在线). The pill reads the
+      // live bridge registry via /api/agent-configs .connected.
+      const conn = c.connected
+        ? `<span class="pill s-running"><span class="dot"></span>${esc(t("已连接"))}</span>`
+        : `<span class="pill tag-pending"><span class="dot"></span>${esc(t("未连接"))}</span>`;
+      return `
+      <div class="row">
+        <div class="grow">
+          <div class="t1">${esc(c.displayName || c.kind)} <span class="strip-id">${esc(c.kind)}</span></div>
+          <div class="t2">${esc(c.attachMode || "—")}${c.connectCommand ? " · " + esc(c.connectCommand) : ""}${c.hookEvent ? " · " + esc(c.hookEvent) : ""}</div>
+        </div>
+        ${conn}
+        ${status}
+        <button class="btn tgl ${c.enabled ? "on" : ""}" data-action="toggleAgentConfig" data-kind="${esc(c.kind)}" aria-pressed="${c.enabled ? "true" : "false"}" title="${esc(t("启用=允许该 kind 的事件进入提示链路；实际接入仍需运行连接命令"))}">${c.enabled ? "停用" : "启用"}</button>
+        <button class="linkbtn" data-action="delAgentConfig" data-kind="${esc(c.kind)}">删除</button>
+      </div>`;
+    }).join("");
+    cfgBody.innerHTML = rows || `<div class="empty-inline">暂无数据</div>`;
+  }
+  if (rosterBody){
+    const rows = S.agentRoster.map((r, i) => {
+      const pending = r.status === "pending";
+      const status = pending ? `<span class="pill tag-pending"><span class="dot"></span>待确认</span>`
+        : `<span class="pill"><span class="dot"></span>${esc(r.status || "—")}</span>`;
+      // O6 (v0.5): verified rows offer a one-click prefill into the config
+      // form below; pending rows (pi/Strix, N1) stay honest — disabled button
+      // and an explicit "no official command yet" note.
+      const prefill = pending
+        ? `<button class="btn" disabled title="${esc(t("待确认，暂不提供官方接入命令"))}">${esc(t("添加配置"))}</button>`
+        : `<button class="btn" data-action="rosterPrefill" data-idx="${i}">${esc(t("添加配置"))}</button>`;
+      return `
+      <div class="row">
+        <div class="grow"><div class="t1">${esc(r.name || "")}</div></div>
+        <span class="sdesc">${esc(r.tokens || "—")}</span>
+        <span class="sdesc">${esc(r.ratio || "—")}</span>
+        <span class="sdesc">${esc(r.attach || "—")}</span>
+        ${status}
+        ${prefill}
+      </div>`;
+    }).join("");
+    rosterBody.innerHTML = rows || `<div class="empty-inline">暂无数据</div>`;
+  }
+}
+
+async function refreshAgentConfigs(){
+  try {
+    const j = await api("/api/agent-configs");
+    S.agentConfigs = Array.isArray(j.configs) ? j.configs : [];
+    S.agentRoster = Array.isArray(j.roster) ? j.roster : [];
+    renderAgentConfigs();
+  } catch(e){ /* keep the last-known config on transient errors */ }
 }
 
 function renderBoard(){
@@ -2864,9 +3225,25 @@ function setView(v){
   $$(".navbtn[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   if (v === "tasks") refreshTasks();
   if (v === "sessions") refreshSessions();
+  if (v === "settings") refreshAgentConfigs();
   if (v === "rules") { refreshRules(); refreshApprovalMemory(); refreshApprovals(); }
   updateHash();
 }
+window.__agenthubOpenClarification = function(requestId){
+  const id = String(requestId || "");
+  if (!id) return;
+  setView("desk");
+  if (S.clarifications.has(id)) S.selectedClarification = id;
+  else if (S.pending.has(id)) S.selected = id;
+  renderQueue();
+  flashRow('#queue [data-clarification-id="' + CSS.escape(id) + '"], #queue [data-id="' + CSS.escape(id) + '"]', () => toast(t("该澄清请求已不在列表中")));
+};
+window.__agenthubOpenSession = function(sessionId){
+  const id = String(sessionId || "");
+  if (!id) return;
+  setView("sessions");
+  openSessionDetail(id, () => toast(t("该会话已不在列表中")));
+};
 // restoreFromHash runs once after initialLoad (P2-9 acceptance #1).
 function restoreFromHash(){
   // location.hash is already clobbered by render-time updateHash() calls by
@@ -2885,7 +3262,10 @@ function restoreFromHash(){
   }
   if (v === "desk" && id){
     setView("desk");
-    if (S.pending && S.pending.has(id)){ S.selected = id; renderQueue(); }
+    if (S.clarifications.has(id)){
+      S.selectedClarification = id;
+      renderQueue();
+    } else if (S.pending && S.pending.has(id)){ S.selected = id; renderQueue(); }
     return;
   }
   if ($("#view-" + v)) setView(v);
@@ -2949,11 +3329,18 @@ $("#queue").addEventListener("click", e => {
     return;
   }
   const s = e.target.closest(".strip");
+  if (s && s.dataset.clarificationId){
+    S.selectedClarification = s.dataset.clarificationId;
+    renderQueue();
+    return;
+  }
   if (s){ S.selected = s.dataset.id; renderQueue(); }
 });
 $("#queue").addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.classList.contains("strip")){
-    S.selected = e.target.dataset.id; renderQueue();
+    if (e.target.dataset.clarificationId) S.selectedClarification = e.target.dataset.clarificationId;
+    else S.selected = e.target.dataset.id;
+    renderQueue();
   }
 });
 $("#denyModal").addEventListener("click", e => {
@@ -2975,6 +3362,26 @@ document.addEventListener("click", e => {
     renderBoard();
   }
   const a = e.target.closest("[data-action]")?.dataset.action;
+  if (a === "submitClarification"){
+    const el = e.target.closest("[data-action='submitClarification']");
+    if (el && !el.disabled) submitClarification(el.dataset.id);
+    return;
+  }
+  if (a === "toggleAgentConfig"){
+    const el = e.target.closest("[data-action='toggleAgentConfig']");
+    if (el && !el.disabled) toggleAgentConfig(el.dataset.kind, el.getAttribute("aria-pressed") !== "true");
+    return;
+  }
+  if (a === "delAgentConfig"){
+    const el = e.target.closest("[data-action='delAgentConfig']");
+    if (el && !el.disabled) deleteAgentConfig(el.dataset.kind);
+    return;
+  }
+  if (a === "rosterPrefill"){
+    const el = e.target.closest("[data-action='rosterPrefill']");
+    if (el && !el.disabled) prefillAgentConfig(Number(el.dataset.idx));
+    return;
+  }
   if (a === "delRule"){
     const el = e.target.closest("[data-action]");
     const id = el.dataset.id;
@@ -3410,6 +3817,35 @@ document.addEventListener("click", e => {
 });
 $("#btnContinueCancel").addEventListener("click", closeContinue);
 $("#btnContinueSend").addEventListener("click", sendContinue);
+$("#btnAgentConfigsRefresh").addEventListener("click", refreshAgentConfigs);
+// O5 (v0.5): attachMode drives which fields are shown (and the hook caveat).
+$("#cfgAttachMode").addEventListener("change", syncCfgMode);
+syncCfgMode();
+$("#agentConfigForm").addEventListener("reset", () => setTimeout(syncCfgMode, 0));
+$("#agentConfigForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const err = $("#cfgError");
+  if (err) err.textContent = "";
+  const body = {
+    kind: $("#cfgKind").value.trim(),
+    displayName: $("#cfgDisplayName").value.trim(),
+    attachMode: $("#cfgAttachMode").value,
+    connectCommand: $("#cfgConnectCommand").value.trim(),
+    hookEvent: $("#cfgHookEvent").value.trim(),
+    enabled: !!($("#cfgEnabled") && $("#cfgEnabled").checked),
+  };
+  const btn = $("#agentConfigForm button[type='submit']");
+  if (btn) btn.disabled = true;
+  try {
+    await api("/api/agent-configs", {method:"POST", body: JSON.stringify(body), idempotencyKey:"agent-config-add-" + body.kind + "-" + crypto.randomUUID()});
+    $("#agentConfigForm").reset();
+    toast(t("配置已添加"));
+    refreshAgentConfigs();
+  } catch(e){
+    const msg = agentConfigError(e);
+    if (err) err.textContent = msg; else toast(msg);
+  } finally { if (btn) btn.disabled = false; }
+});
 
 document.addEventListener("keydown", e => {
   if (e.target.matches("textarea,input")) {
@@ -3528,6 +3964,26 @@ async function initialLoad(){
         if (!S.resolvedIds.has(r.requestId)) S.pending.set(r.requestId, pendingFromDTO(r));
       }
     } catch(err){}
+    // O4 (PRD v0.5): rebuild pending clarifications from the ring so a
+    // reload/reconnect keeps answerable cards instead of dropping them.
+    // A request stays open only until its clarification_resolved marker.
+    S.clarifications = new Map(); S.selectedClarification = null;
+    const resolvedClars = new Set();
+    for (const e of S.events){
+      if (e.type === "clarification_resolved") resolvedClars.add(e.payload?.requestId || e.payload?.request_id);
+    }
+    for (const e of S.events){
+      if (e.type !== "clarification_request") continue;
+      const p = e.payload || {};
+      const rid = p.requestId || p.request_id || "";
+      if (!rid || resolvedClars.has(rid)) continue;
+      S.clarifications.set(rid, {
+        requestId: rid, sessionId: p.sessionId || e.session_id || "",
+        agentKind: p.agentKind || "", question: p.question || "", cwd: p.cwd || "",
+        ts: e.ts, rebuilt: true,
+      });
+    }
+    if (S.clarifications.size) S.selectedClarification = [...S.clarifications.keys()][0];
     if (S.pending.size && !S.selected) S.selected = [...S.pending.keys()][0];
   } catch(e){ toast(friendlyError(e)); }
 
@@ -3539,7 +3995,7 @@ async function initialLoad(){
   } catch(e){ /* 非致命：忽略，用户仍可手动/原生选取 */ }
 
   startConsole();
-  refreshApprovalMemory(); refreshApprovals();
+  refreshApprovalMemory(); refreshApprovals(); refreshAgentConfigs();
   loadNotifyStatus(); // fire-and-forget; must never break the first paint
 
   /* ---------- terminal (local xterm.js + FitAddon + ConPTY + WS) ---------- */

@@ -54,6 +54,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     private ApprovalNotifier notifier;
     private boolean openDeskOnLoad;
     private ActivityResultLauncher<String> notifyPermissionLauncher;
+    private String pendingEventJson;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -107,6 +108,11 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                     view.evaluateJavascript(
                             "try{setView('desk')}catch(e){}", null);
                 }
+                if (pendingEventJson != null) {
+                    String script = pendingEventJson;
+                    pendingEventJson = null;
+                    view.evaluateJavascript(script, null);
+                }
             }
 
             @Override
@@ -133,7 +139,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
-            consumeOpenDesk(getIntent());
+            consumeNotificationIntent(getIntent());
             return;
         }
         Intent intent = getIntent();
@@ -163,7 +169,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                 maybeRequestNotifyPermission();
                 loadEntry();
             }
-            consumeOpenDesk(getIntent());
+            consumeNotificationIntent(getIntent());
         } catch (PairingStore.StoreException e) {
             showError(e.getMessage(), true);
         }
@@ -186,10 +192,33 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        consumeOpenDesk(intent);
+        consumeNotificationIntent(intent);
     }
 
-    /** Notification tap lands here: bring the desk view forward once loaded. */
+    /** Notification tap lands here: route by event type and stay idempotent. */
+    private void consumeNotificationIntent(Intent intent) {
+        if (intent == null) return;
+        String eventType = intent.getStringExtra(ApprovalNotifier.EXTRA_EVENT_TYPE);
+        if (eventType == null || eventType.isEmpty()) {
+            eventType = "approval";
+        }
+        if ("approval".equals(eventType)) {
+            consumeOpenDesk(intent);
+        } else if ("clarification".equals(eventType)) {
+            String requestId = intent.getStringExtra(ApprovalNotifier.EXTRA_REQUEST_ID);
+            if (!isEmpty(requestId)) {
+                runOnPageReady("try{window.__agenthubOpenClarification&&__agenthubOpenClarification("
+                        + jsString(requestId) + ")}catch(e){}");
+            }
+        } else if ("session_end".equals(eventType)) {
+            String sessionId = intent.getStringExtra(ApprovalNotifier.EXTRA_SESSION_ID);
+            if (!isEmpty(sessionId)) {
+                runOnPageReady("try{window.__agenthubOpenSession&&__agenthubOpenSession("
+                        + jsString(sessionId) + ")}catch(e){}");
+            }
+        }
+    }
+
     private void consumeOpenDesk(Intent intent) {
         if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_DESK, false)) {
             intent.removeExtra(EXTRA_OPEN_DESK);
@@ -199,6 +228,36 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                 web.evaluateJavascript("try{setView('desk')}catch(e){}", null);
             }
         }
+    }
+
+    private void runOnPageReady(String script) {
+        if (web != null && web.getProgress() >= 100) {
+            web.evaluateJavascript(script, null);
+        } else {
+            pendingEventJson = script;
+        }
+    }
+
+    private static String jsString(String value) {
+        StringBuilder sb = new StringBuilder(value.length() + 2).append('\'');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\': sb.append("\\\\"); break;
+                case '\'': sb.append("\\'"); break;
+                case '"': sb.append("\\\""); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        return sb.append('\'').toString();
     }
 
     private void maybeRequestNotifyPermission() {
@@ -376,6 +435,22 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         handler.post(() -> {
             android.util.Log.d("AgentHub", "cancelApproval called, id=" + requestId);
             notifier.cancel(requestId);
+        });
+    }
+
+    @Override
+    public void notifyClarification(String payloadJson) {
+        handler.post(() -> {
+            android.util.Log.d("AgentHub", "notifyClarification called, json=" + payloadJson);
+            notifier.postClarification(payloadJson);
+        });
+    }
+
+    @Override
+    public void notifySessionEnd(String payloadJson) {
+        handler.post(() -> {
+            android.util.Log.d("AgentHub", "notifySessionEnd called, json=" + payloadJson);
+            notifier.postSessionEnd(payloadJson);
         });
     }
 

@@ -244,20 +244,56 @@ func (s *Server) EmitFrame(method string, params json.RawMessage) {
 	}
 	if method == "session/update" {
 		var p struct {
-			SessionID string `json:"sessionId"`
-			Status    string `json:"status"`
-			Error     string `json:"error"`
+			SessionID  string `json:"sessionId"`
+			Status     string `json:"status"`
+			Error      string `json:"error"`
+			RequestID  string `json:"requestId"`
+			Content    string `json:"content"`
+			IsComplete bool   `json:"isComplete"`
 		}
-		if json.Unmarshal(params, &p) == nil && p.Status == acpclient.StatusFailed {
-			// PRD F9: 任务失败立即推送（IM + push 通道）。
-			if s.notifier != nil {
-				go s.notifier.NotifySessionFailed(p.SessionID, p.Error)
-			}
-			if s.wecom != nil {
-				go s.wecom.NotifySessionFailed(p.SessionID, p.Error)
-			}
-			if s.push != nil {
-				go s.push.Notify("AgentTramac · 会话失败", snippet(p.SessionID, p.Error), "agenthub:failed:"+p.SessionID)
+		if json.Unmarshal(params, &p) == nil {
+			agentKind := s.bridge.agentKindFor(p.SessionID)
+			switch {
+			case p.Status == acpclient.StatusAwaitingInput:
+				// PRD §3.3 path one: the session is waiting for input, so
+				// surface a clarification_request with the session context.
+				ctx := s.bridge.permissionContext(p.SessionID)
+				question := ""
+				if q, ok := ctx["question"].(string); ok {
+					question = q
+				}
+				if question == "" {
+					if q, ok := ctx["task_prompt"].(string); ok {
+						question = q
+					} else if q, ok := ctx["session_title"].(string); ok {
+						question = q
+					}
+				}
+				cwd, _ := ctx["session_cwd"].(string)
+				s.bridge.PublishClarification(p.SessionID, agentKind, p.RequestID, question, cwd)
+			case p.Status == acpclient.StatusCompleted || p.Status == acpclient.StatusFailed ||
+				p.Status == acpclient.StatusClosed || p.IsComplete:
+				status := p.Status
+				if status == "" {
+					status = acpclient.StatusCompleted
+				}
+				summary := contentSnippet(p.Content, 120)
+				if summary == "" {
+					summary = contentSnippet(p.Error, 120)
+				}
+				s.bridge.PublishSessionEnd(p.SessionID, status, agentKind, summary)
+				if p.Status == acpclient.StatusFailed {
+					// PRD F9: 任务失败立即推送（IM + push 通道）。
+					if s.notifier != nil {
+						go s.notifier.NotifySessionFailed(p.SessionID, p.Error)
+					}
+					if s.wecom != nil {
+						go s.wecom.NotifySessionFailed(p.SessionID, p.Error)
+					}
+					if s.push != nil {
+						go s.push.Notify("AgentTramac · 会话失败", snippet(p.SessionID, p.Error), "agenthub:failed:"+p.SessionID)
+					}
+				}
 			}
 		}
 	}
@@ -282,6 +318,18 @@ func snippet(sessionID, reason string) string {
 		s += " · " + reason
 	}
 	return s
+}
+
+// contentSnippet truncates s to max runes with an ellipsis. PRD O7/v0.5:
+// session_end notifications must not carry agent output verbatim — the
+// summary is capped server-side so every consumer (WS, Web Push, Android
+// heads-up) inherits the same bound.
+func contentSnippet(s string, max int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= max {
+		return string(r)
+	}
+	return string(r[:max]) + "…"
 }
 
 // ListenAndServe runs the daemon until Shutdown is called.
@@ -332,6 +380,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tool-calls", s.auth(s.handleToolCalls))
 	mux.HandleFunc("GET /api/permission-requests", s.auth(s.handlePermissionRequests))
 	mux.HandleFunc("POST /api/permission-requests/{id}/decision", s.auth(s.idempotent(s.handlePermissionDecision)))
+	mux.HandleFunc("POST /api/clarifications/{id}/answer", s.auth(s.idempotent(s.handleClarificationAnswer)))
 	mux.HandleFunc("GET /api/approvals", s.auth(s.handleApprovals))
 	mux.HandleFunc("GET /api/approval-memory", s.auth(s.handleApprovalMemory))
 	mux.HandleFunc("PUT /api/approval-memory/{id}", s.auth(s.handleUpdateApprovalMemory))
@@ -343,6 +392,12 @@ func (s *Server) Handler() http.Handler {
 	// daemon's vocabulary).
 	mux.HandleFunc("GET /api/events", s.auth(s.handleEvents))
 	mux.HandleFunc("GET /api/agents", s.auth(s.handleAgents))
+	// Local Agent config entry point (PRD §3.5): explicit register, no
+	// auto-discovery, no process takeover. Writes are idempotency-keyed.
+	mux.HandleFunc("GET /api/agent-configs", s.auth(s.handleListAgentConfigs))
+	mux.HandleFunc("POST /api/agent-configs", s.auth(s.idempotent(s.handleCreateAgentConfig)))
+	mux.HandleFunc("PUT /api/agent-configs/{kind}", s.auth(s.idempotent(s.handleUpdateAgentConfig)))
+	mux.HandleFunc("DELETE /api/agent-configs/{kind}", s.auth(s.idempotent(s.handleDeleteAgentConfig)))
 	mux.HandleFunc("GET /api/rules", s.auth(s.handleRules))
 	mux.HandleFunc("GET /api/rules/export", s.auth(s.handleRulesExport))
 	mux.HandleFunc("PUT /api/rules/{id}", s.auth(s.handleUpdateRule))
@@ -702,6 +757,39 @@ func (s *Server) handlePermissionDecision(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
+// handleClarificationAnswer accepts a phone/console answer to a
+// clarification_request. The answer is broadcast with ResolveAgentResponse
+// semantics (agent.response + finished UI event); delivered is true only when
+// an online waiter or connector return path exists for the requestId.
+func (s *Server) handleClarificationAnswer(w http.ResponseWriter, r *http.Request) {
+	requestID := r.PathValue("id")
+	var body struct {
+		Answer string `json:"answer"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid answer body: "+err.Error())
+		return
+	}
+	answer := strings.TrimSpace(body.Answer)
+	if answer == "" {
+		writeError(w, http.StatusBadRequest, "answer is required")
+		return
+	}
+	ref, ok := s.bridge.ClarificationRef(requestID)
+	if !ok {
+		writeError(w, http.StatusNotFound, "unknown clarification request "+requestID)
+		return
+	}
+	delivered := s.bridge.HasClarificationWaiter(requestID)
+	s.bridge.ResolveAgentResponse(AgentResponse{
+		RequestID: requestID,
+		AgentKind: ref.agentKind,
+		Result:    mustJSON(map[string]string{"answer": answer}),
+		Error:     "",
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "delivered": delivered})
+}
+
 func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 100)
 	records, err := s.store.ListApprovals(r.Context(), limit)
@@ -818,6 +906,16 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	events := s.bridge.Subscribe()
 	defer s.bridge.Unsubscribe(events)
+
+	// O1 (v0.5): a connector socket announces itself with role=connector&kind=…
+	// (see internal/connector/connector.go). While this handler lives the kind
+	// counts as connected for the settings-page pill. Display-only.
+	if r.URL.Query().Get("role") == "connector" {
+		if ck := strings.TrimSpace(r.URL.Query().Get("kind")); ck != "" {
+			s.bridge.ConnectorConnected(ck)
+			defer s.bridge.ConnectorDisconnected(ck)
+		}
+	}
 
 	// Reconnect replay: send frames with seq > lastSeq first, then a control
 	// hello that tells the client the current watermark. The hello is written

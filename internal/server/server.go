@@ -46,6 +46,7 @@ type Server struct {
 	bootstrapCode   string
 	bootstrapHash   string
 	consoleSessions map[string]*consoleSession
+	sessionsFile    string // empty when the pairing store (data dir) is unbound
 	authThrottles   map[string]*authThrottle
 	authMu          sync.Mutex
 	// Phone thin-client pairing (P1): stable hubID + long-lived pairing secret.

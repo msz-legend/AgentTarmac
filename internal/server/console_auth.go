@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"os"
 	"net"
 	"net/http"
 	"strconv"
@@ -14,7 +15,9 @@ import (
 )
 
 // ConsoleSessionTTL bounds one browser session. The console refreshes it
-// before expiry; a daemon restart invalidates all sessions by design.
+// before expiry. Sessions persist across daemon restarts (only token hashes
+// are stored on disk, console-sessions.json in the data dir), so a phone
+// that already paired keeps working after the daemon restarts.
 // Overridable in tests via SetConsoleSessionTTL (PRD P0-3 acceptance #2).
 var ConsoleSessionTTL = 8 * time.Hour
 
@@ -57,6 +60,64 @@ func (s *Server) initConsoleAuth(bootstrap string) {
 	s.bootstrapHash = hashToken(bootstrap)
 	s.consoleSessions = make(map[string]*consoleSession)
 	s.authThrottles = make(map[string]*authThrottle)
+}
+
+// sessionRecord is the on-disk form of a console session. Only the SHA-256
+// hash of the token is ever written; the plaintext token never touches disk.
+type sessionRecord struct {
+	Expires  time.Time `json:"expires"`
+	Absolute time.Time `json:"absolute"`
+	Retired  bool      `json:"retired,omitempty"`
+}
+
+type sessionsFileRecord struct {
+	Sessions map[string]sessionRecord `json:"sessions"`
+}
+
+// loadConsoleSessionsLocked hydrates persisted sessions at startup. A
+// missing or corrupt file is not an error — the daemon just starts with no
+// sessions and pairs fresh. Expired entries are dropped, not resurrected.
+func (s *Server) loadConsoleSessionsLocked() {
+	if s.sessionsFile == "" {
+		return
+	}
+	raw, err := os.ReadFile(s.sessionsFile)
+	if err != nil {
+		return
+	}
+	var rec sessionsFileRecord
+	if json.Unmarshal(raw, &rec) != nil || rec.Sessions == nil {
+		return
+	}
+	now := time.Now()
+	for h, r := range rec.Sessions {
+		if now.After(r.Expires) || now.After(r.Absolute) {
+			continue
+		}
+		s.consoleSessions[h] = &consoleSession{Expires: r.Expires, Absolute: r.Absolute, Retired: r.Retired}
+	}
+}
+
+// persistConsoleSessionsLocked atomically rewrites the session file after any
+// mutation (login, pair, refresh, logout, expiry). Write failures are silent:
+// a lost session file costs one re-pair, never data.
+func (s *Server) persistConsoleSessionsLocked() {
+	if s.sessionsFile == "" {
+		return
+	}
+	rec := sessionsFileRecord{Sessions: make(map[string]sessionRecord, len(s.consoleSessions))}
+	for h, sess := range s.consoleSessions {
+		rec.Sessions[h] = sessionRecord{Expires: sess.Expires, Absolute: sess.Absolute, Retired: sess.Retired}
+	}
+	raw, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return
+	}
+	tmp := s.sessionsFile + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, s.sessionsFile)
 }
 
 // SetBootstrapCode lets tests and automation use a known one-time code. The
@@ -161,6 +222,7 @@ func (s *Server) handleConsoleLogin(w http.ResponseWriter, r *http.Request) {
 		Expires:  now.Add(ConsoleSessionTTL),
 		Absolute: now.Add(24 * time.Hour),
 	}
+	s.persistConsoleSessionsLocked()
 	s.authMu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -215,6 +277,7 @@ func (s *Server) handleConsoleRefresh(w http.ResponseWriter, r *http.Request) {
 		Expires:  now.Add(ConsoleSessionTTL),
 		Absolute: absolute,
 	}
+	s.persistConsoleSessionsLocked()
 	s.authMu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -228,6 +291,7 @@ func (s *Server) handleConsoleLogout(w http.ResponseWriter, r *http.Request) {
 	if tok != "" {
 		s.authMu.Lock()
 		delete(s.consoleSessions, hashToken(tok))
+		s.persistConsoleSessionsLocked()
 		s.authMu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -244,6 +308,7 @@ func (s *Server) validTokenLocked(tok string) bool {
 	now := time.Now()
 	if now.After(sess.Expires) || now.After(sess.Absolute) {
 		delete(s.consoleSessions, hashToken(tok))
+		s.persistConsoleSessionsLocked()
 		return false
 	}
 	// Sliding window, bounded by Absolute. Retired (rotated-out) tokens only

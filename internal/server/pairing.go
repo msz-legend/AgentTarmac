@@ -123,6 +123,7 @@ func readPairingHash(dir string) string {
 // and keeps the plaintext in memory so the QR endpoint can hand it out.
 func (s *Server) SetPairingStore(dir string) {
 	s.pairingDir = dir
+	s.sessionsFile = filepath.Join(dir, "console-sessions.json")
 	if id, err := loadOrCreateIdentity(dir); err == nil {
 		s.hubID = id
 	}
@@ -135,6 +136,10 @@ func (s *Server) SetPairingStore(dir string) {
 		}
 		// else: restart with only hash on disk — plaintext intentionally gone.
 	}
+	// Phone/browser sessions survive restarts: reload what is still valid.
+	s.authMu.Lock()
+	s.loadConsoleSessionsLocked()
+	s.authMu.Unlock()
 }
 
 // HubID reports the stable daemon identity (empty until SetPairingStore).
@@ -260,6 +265,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		Expires:  now.Add(ConsoleSessionTTL),
 		Absolute: now.Add(24 * time.Hour),
 	}
+	s.persistConsoleSessionsLocked()
 	s.authMu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{

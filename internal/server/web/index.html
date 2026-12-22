@@ -1428,8 +1428,8 @@ function showAuth(message){
   overlay.classList.remove("hidden");
   const err = $("#authError");
   if (err) err.textContent = message || "";
-  const state = $("#pairState");
-  if (state) state.textContent = message || "";
+  // #pairState is owned by showPairNotice (pair-specific retry/rebind).
+  // Writing the same message into both elements duplicated the notice (V6).
   const row = $("#pairRetryRow");
   if (row) row.classList.add("hidden");
   const input = $("#authCode");

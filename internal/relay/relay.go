@@ -51,6 +51,7 @@ type reqMsg struct {
 	ID     string            `json:"id"`
 	Method string            `json:"method"`
 	Path   string            `json:"path"`
+	Query  string            `json:"query,omitempty"` // RawQuery verbatim (token, cursor, format…)
 	Header map[string]string `json:"header,omitempty"`
 	Body   string            `json:"body,omitempty"` // base64
 }
@@ -68,6 +69,15 @@ type wsEvent struct {
 	kind string // ws_open | ws_frame | ws_close
 	data []byte
 }
+
+// Hub-link keepalive. The daemon dialer arms a 90s read deadline on every
+// ReadMessage; without traffic the link died, and the next phone request
+// landed in the 8s reconnect window as a 502 (V4 Honor finding: 放行 tap
+// failed twice in a row). The relay pings well inside that window.
+const (
+	hubPingInterval = 25 * time.Second
+	hubReadTimeout  = 90 * time.Second
+)
 
 // New creates the relay server.
 func New(token string, logger *log.Logger) *Server {
@@ -112,6 +122,12 @@ func (s *Server) handleHubConnect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	// Inbound pongs are control frames: ReadMessage never returns for them,
+	// so without this handler the reader deadline expires during exactly the
+	// idle periods the ping keepalive is meant to cover.
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(hubReadTimeout))
+	})
 	s.log.Printf("relay: hub %q connected from %s", hubID, r.RemoteAddr)
 	s.mu.Lock()
 	if old := s.hubs[hubID]; old != nil {
@@ -120,7 +136,23 @@ func (s *Server) handleHubConnect(w http.ResponseWriter, r *http.Request) {
 	s.hubs[hubID] = &hubConn{conn: conn}
 	s.mu.Unlock()
 
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(hubPingInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				// WriteControl is safe alongside the data writers.
+				_ = conn.WriteControl(websocket.PingMessage, []byte{}, time.Now().Add(5*time.Second))
+			case <-stop:
+				return
+			}
+		}
+	}()
+
 	defer func() {
+		close(stop)
 		s.mu.Lock()
 		if s.hubs[hubID] != nil && s.hubs[hubID].conn == conn {
 			delete(s.hubs, hubID)
@@ -132,6 +164,7 @@ func (s *Server) handleHubConnect(w http.ResponseWriter, r *http.Request) {
 
 	// Reader: responses come back on this connection.
 	for {
+		_ = conn.SetReadDeadline(time.Now().Add(hubReadTimeout))
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
 			return
@@ -180,6 +213,11 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hubID, path := parts[0], "/"+parts[1]
+	// r.URL.Path excludes the query string; the daemon reads WS tokens and
+	// list cursors from query params (bearerToken / parseEventCursor), so the
+	// tunnel must carry RawQuery verbatim or every query-authenticated
+	// request degrades (V4 phone finding: /ws token dropped → bad handshake).
+	query := r.URL.RawQuery
 
 	s.mu.RLock()
 	hub := s.hubs[hubID]
@@ -190,7 +228,7 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 	}
 	// WebSocket upgrade: tunnel /{hubID}/ws to the hub's own WS endpoint.
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		s.handleWSForward(w, r, hub, path)
+		s.handleWSForward(w, r, hub, path, query)
 		return
 	}
 
@@ -212,7 +250,7 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 	s.wait[formatID(seq)] = ch
 	s.mu.Unlock()
 
-	req := reqMsg{ID: formatID(seq), Method: r.Method, Path: path, Header: header, Body: base64.StdEncoding.EncodeToString(body)}
+	req := reqMsg{ID: formatID(seq), Method: r.Method, Path: path, Query: query, Header: header, Body: base64.StdEncoding.EncodeToString(body)}
 	raw, _ := json.Marshal(req)
 	hub.mu.Lock()
 	err = hub.conn.WriteMessage(websocket.TextMessage, raw)
@@ -253,7 +291,7 @@ func (s *Server) handleForward(w http.ResponseWriter, r *http.Request) {
 // handleWSForward bridges a browser/phone WS connection to the hub over the
 // existing JSON-over-WS hub link. The relay never reads payload semantics —
 // it just relays base64 frames both ways (§9 红线 3: 不落地).
-func (s *Server) handleWSForward(w http.ResponseWriter, r *http.Request, hub *hubConn, path string) {
+func (s *Server) handleWSForward(w http.ResponseWriter, r *http.Request, hub *hubConn, path, query string) {
 	upgrader := websocket.Upgrader{
 		CheckOrigin:      func(*http.Request) bool { return true },
 		HandshakeTimeout: 10 * time.Second,
@@ -287,7 +325,7 @@ func (s *Server) handleWSForward(w http.ResponseWriter, r *http.Request, hub *hu
 			header[k] = strings.Join(vs, ",")
 		}
 	}
-	openReq, _ := json.Marshal(reqMsg{ID: wsID, Method: "WS_OPEN", Path: path, Header: header})
+	openReq, _ := json.Marshal(reqMsg{ID: wsID, Method: "WS_OPEN", Path: path, Query: query, Header: header})
 	hub.mu.Lock()
 	err = hub.conn.WriteMessage(websocket.TextMessage, openReq)
 	hub.mu.Unlock()
@@ -388,6 +426,15 @@ func (d *Dialer) once(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close()
+	// Relay keepalive: reset the deadline and answer. Set once before the
+	// read loop — idle periods are exactly when pings must extend the
+	// deadline, and gorilla processes control frames inside ReadMessage, so
+	// this handler is the only chance to do it between data messages.
+	conn.SetPingHandler(func(appData string) error {
+		pongErr := conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(5*time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(hubReadTimeout))
+		return pongErr
+	})
 	if d.Log != nil {
 		d.Log.Printf("relay link up: %s", d.RelayURL)
 	}
@@ -395,7 +442,7 @@ func (d *Dialer) once(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+		conn.SetReadDeadline(time.Now().Add(hubReadTimeout))
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
 			return err
@@ -421,6 +468,9 @@ func (d *Dialer) serveWS(conn *websocket.Conn, req reqMsg) {
 			return
 		}
 		wsURL := "ws://" + d.LocalAddr + req.Path
+		if req.Query != "" {
+			wsURL += "?" + req.Query
+		}
 		hdr := http.Header{}
 		for k, v := range req.Header {
 			hdr.Set(k, v)
@@ -511,7 +561,11 @@ func (d *Dialer) sendWSEvent(conn *websocket.Conn, id, kind string, data []byte)
 func (d *Dialer) serve(conn *websocket.Conn, req reqMsg) {
 	defer func() { _ = recover() }()
 	body, _ := base64.StdEncoding.DecodeString(req.Body)
-	r, err := http.NewRequest(req.Method, "http://local"+req.Path, bytes.NewReader(body))
+	target := "http://local" + req.Path
+	if req.Query != "" {
+		target += "?" + req.Query
+	}
+	r, err := http.NewRequest(req.Method, target, bytes.NewReader(body))
 	if err != nil {
 		return
 	}

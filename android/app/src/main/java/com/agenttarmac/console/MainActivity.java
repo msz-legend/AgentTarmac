@@ -12,6 +12,8 @@ import android.os.Looper;
 import android.text.InputType;
 import android.view.View;
 import android.webkit.WebBackForwardList;
+import android.webkit.JsResult;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebResourceRequest;
@@ -133,6 +135,35 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                         && errorResponse.getStatusCode() >= 500) {
                     onEntryFailed();
                 }
+            }
+        });
+        // Without a WebChromeClient the default WebView silently drops
+        // window.confirm()/alert() (onJsConfirm returns false). On-device
+        // audit acc-c13/c14: the config "删除" link did nothing because its
+        // confirm never appeared. Render JS dialogs as native AlertDialogs
+        // so destructive confirmations work for configs, rules and channels.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok, (d, w) -> result.confirm())
+                        .setOnCancelListener(d -> result.cancel())
+                        .show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok, (d, w) -> result.confirm())
+                        .setNegativeButton(android.R.string.cancel, (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel())
+                        .show();
+                return true;
             }
         });
         setContentView(web);

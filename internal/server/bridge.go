@@ -53,11 +53,11 @@ type Bridge struct {
 	// In-memory notification state (PRD §4 / design T4/T5/T7):
 	// once per session+status for clarification / session_end, plus the
 	// requestId→session mapping needed to route a phone answer back.
-	notifMu         sync.Mutex
-	notified        map[string]bool
-	clarifications  map[string]clarificationRef
-	clarifyBySess   map[string]string
-	clarifyWaiters  map[string]bool
+	notifMu        sync.Mutex
+	notified       map[string]bool
+	clarifications map[string]clarificationRef
+	clarifyBySess  map[string]string
+	clarifyWaiters map[string]bool
 
 	// O1 (v0.5) liveness for the settings page 已连接/未连接 pill: WS clients
 	// that announced themselves as connectors (role=connector&kind=…) are
@@ -545,6 +545,84 @@ func (b *Bridge) HasClarificationWaiter(requestID string) bool {
 	return b.clarifyWaiters[requestID]
 }
 
+// RehydrateClarifications rebuilds the in-memory clarification registry from
+// the durable UI event log after a daemon restart. The console already
+// rebuilds answerable cards from history; without this the server answered
+// "unknown clarification request" (404) to a card the user could still fill
+// in. Only requests inside the newest 200 events are restored (the same
+// window the console replays), and only for sessions that are still
+// awaiting_input — a finished/interrupted session must not leave a
+// permanently actionable card behind.
+func (b *Bridge) RehydrateClarifications(ctx context.Context) {
+	if b.store == nil {
+		return
+	}
+	recs, err := b.store.ListUIEventsPage(ctx, 200, "", "", 0)
+	if err != nil {
+		return
+	}
+	resolved := map[string]bool{}
+	type pendingClar struct{ id, sessionID, agentKind string }
+	var pending []pendingClar
+	for _, rec := range recs { // newest first
+		// recordUIEvent persists the row as {"payload": <event payload>}.
+		var wrap struct {
+			Payload struct {
+				RequestID    string `json:"requestId"`
+				RequestIDAlt string `json:"request_id"`
+				SessionID    string `json:"sessionId"`
+				AgentKind    string `json:"agentKind"`
+			} `json:"payload"`
+		}
+		_ = json.Unmarshal(rec.Payload, &wrap)
+		p := wrap.Payload
+		id := p.RequestID
+		if id == "" {
+			id = p.RequestIDAlt
+		}
+		switch rec.Type {
+		case "clarification_resolved":
+			if id != "" {
+				resolved[id] = true
+			}
+		case "clarification_request":
+			if id == "" || resolved[id] {
+				continue
+			}
+			sid := rec.SessionID
+			if sid == "" {
+				sid = p.SessionID
+			}
+			ak := p.AgentKind
+			if ak == "" {
+				ak = rec.AgentKind
+			}
+			pending = append(pending, pendingClar{id, sid, ak})
+		}
+	}
+	for _, c := range pending {
+		if c.id == "" || c.sessionID == "" {
+			continue
+		}
+		sess, err := b.store.GetSession(ctx, c.sessionID)
+		if err != nil || sess == nil || sess.Status != acpclient.StatusAwaitingInput {
+			continue
+		}
+		b.notifMu.Lock()
+		if b.clarifications == nil {
+			b.clarifications = map[string]clarificationRef{}
+		}
+		if b.clarifyBySess == nil {
+			b.clarifyBySess = map[string]string{}
+		}
+		if _, exists := b.clarifications[c.id]; !exists {
+			b.clarifications[c.id] = clarificationRef{sessionID: c.sessionID, agentKind: c.agentKind}
+			b.clarifyBySess[c.sessionID] = c.id
+		}
+		b.notifMu.Unlock()
+	}
+}
+
 // ClarificationRequestID returns the active clarification requestId for a
 // session (used by hook intake to reuse one stable id across repeated frames).
 func (b *Bridge) ClarificationRequestID(sessionID string) string {
@@ -580,13 +658,13 @@ func (b *Bridge) PublishClarification(sessionID, agentKind, requestID, question,
 	b.notifMu.Unlock()
 
 	b.broadcast(map[string]any{
-		"type":       "clarification_request",
-		"ts":         time.Now().Unix(),
-		"requestId":  requestID,
-		"sessionId":  sessionID,
-		"agentKind":  agentKind,
-		"question":   question,
-		"cwd":        cwd,
+		"type":      "clarification_request",
+		"ts":        time.Now().Unix(),
+		"requestId": requestID,
+		"sessionId": sessionID,
+		"agentKind": agentKind,
+		"question":  question,
+		"cwd":       cwd,
 	})
 	b.recordUIEvent(UIEvent{Type: "clarification_request", SessionID: sessionID,
 		Agent: agentRef(agentKind),
@@ -885,7 +963,11 @@ func (b *Bridge) ResolveAgentResponse(resp AgentResponse) {
 	// cards. Clarification ids carry the "clr_" prefix (clarificationRequestID);
 	// recording here covers BOTH answer paths (phone/console answer API and
 	// the connector's /api/agent-responses).
-	if strings.HasPrefix(resp.RequestID, "clr_"){
+	if strings.HasPrefix(resp.RequestID, "clr_") {
+		// A clarification answer is only "delivered" when a live waiter or
+		// connector return path is registered. No error from the local
+		// broadcast means the frame was sent, not that an agent received it.
+		delivered := b.HasClarificationWaiter(resp.RequestID)
 		sessionID := ""
 		if ref, ok := b.ClarificationRef(resp.RequestID); ok {
 			sessionID = ref.sessionID
@@ -895,11 +977,11 @@ func (b *Bridge) ResolveAgentResponse(resp AgentResponse) {
 			"ts":        time.Now().Unix(),
 			"sessionId": sessionID,
 			"requestId": resp.RequestID,
-			"delivered": resp.Error == "",
+			"delivered": delivered,
 		})
 		b.recordUIEvent(UIEvent{Type: "clarification_resolved", SessionID: sessionID,
 			Agent:   agentRef(resp.AgentKind),
-			Payload: map[string]any{"requestId": resp.RequestID, "delivered": resp.Error == ""}})
+			Payload: map[string]any{"requestId": resp.RequestID, "delivered": delivered}})
 	}
 }
 

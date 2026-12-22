@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -307,6 +308,12 @@ func TestClarificationResolvedEvent(t *testing.T) {
 	if rid != reqID {
 		t.Fatalf("clarification_resolved requestId = %q, want %q", rid, reqID)
 	}
+	// No waiter is registered in this flow: the ledger/WS marker must not
+	// claim delivery just because the local broadcast succeeded (real-device
+	// acceptance found the HTTP response said false while the event said true).
+	if delivered, ok := resolved["delivered"].(bool); !ok || delivered {
+		t.Fatalf("clarification_resolved delivered = %v, want false without a waiter", resolved["delivered"])
+	}
 }
 
 // TestHookStatusEventIntake verifies eventType=clarification / session_end
@@ -351,5 +358,67 @@ func TestHookStatusEventIntake(t *testing.T) {
 	end := collectEvent(t, events, "session_end")
 	if end["sessionId"] != "hook-clar-1" || end["status"] != "failed" || end["summary"] != "Task failed" {
 		t.Fatalf("hook session_end = %v", end)
+	}
+}
+
+// TestClarificationRehydratesAfterRestart covers the real-device acceptance
+// finding: after a daemon restart the console rebuilt the pending card from
+// the durable event log, but POST answer returned 404 "unknown clarification"
+// because the server-side registry was memory-only. NewServer must rebuild
+// it from history (and still report delivered=false without a waiter).
+func TestClarificationRehydratesAfterRestart(t *testing.T) {
+	db, err := acpclient.InitDB(t.TempDir() + "/test.db")
+	if err != nil {
+		t.Fatalf("InitDB: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	store := acpclient.NewStore(db)
+
+	// First daemon lifetime: session enters awaiting_input.
+	bridge := NewBridge(nil)
+	srv := NewServer("127.0.0.1:0", bridge, store, testToken, nil)
+	adapter, err := acpclient.NewClaudeCodeAdapter(store, srv)
+	if err != nil {
+		t.Fatalf("NewClaudeCodeAdapter: %v", err)
+	}
+	if err := bridge.Register(adapter); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	// EmitFrame alone only broadcasts; a real run has a persisted session row.
+	// Create the awaiting_input session the adapter would have written.
+	if err := store.CreateSession(context.Background(), &acpclient.Session{
+		ID: "clr-restart-1", Status: acpclient.StatusAwaitingInput,
+	}); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	srv.EmitFrame("session/update", mustJSON(map[string]any{
+		"sessionId": "clr-restart-1", "status": acpclient.StatusAwaitingInput,
+	}))
+	evs := bridge.UIEvents()
+	var reqID string
+	for _, e := range evs {
+		if e.Type == "clarification_request" {
+			if id, _ := e.Payload["requestId"].(string); id != "" {
+				reqID = id
+			}
+		}
+	}
+	if reqID == "" {
+		t.Fatalf("no clarification_request recorded; events=%v", evs)
+	}
+
+	// Second daemon lifetime on the same store: fresh bridge, same history.
+	bridge2 := NewBridge(nil)
+	srv2 := NewServer("127.0.0.1:0", bridge2, store, testToken, nil)
+	ts := httptest.NewServer(srv2.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, out := postJSON(t, ts.URL+"/api/clarifications/"+reqID+"/answer", testToken,
+		map[string]any{"answer": "备份后继续"})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("answer after restart = %d %v, want 200 ok (registry must rehydrate)", resp.StatusCode, out)
+	}
+	if out["delivered"] != false {
+		t.Fatalf("delivered after restart = %v, want false (no waiter yet)", out["delivered"])
 	}
 }

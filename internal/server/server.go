@@ -85,6 +85,7 @@ func NewServer(addr string, bridge *Bridge, store *acpclient.Store, token string
 	}
 	if bridge != nil {
 		bridge.SetStore(store)
+		bridge.RehydrateClarifications(context.Background())
 	}
 	hs := &http.Server{
 		Addr:              addr,

@@ -737,7 +737,7 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
               </label>
               <label id="labelCfgConnect">connectCommand<input id="cfgConnectCommand" type="text" data-no-i18n placeholder="agenthub-connect -agent-kind my_agent …" autocomplete="off" spellcheck="false"></label>
               <label id="labelCfgHook" style="display:none">hookEvent<input id="cfgHookEvent" type="text" data-no-i18n placeholder="Notification / SessionEnd" autocomplete="off" spellcheck="false"></label>
-              <div id="cfgModeHint" class="cfg-hint" style="display:none" data-i18n="hook 模式：仅审批事件可感知，澄清/结束状态待验证"></div>
+  <div id="cfgModeHint" class="cfg-hint" style="display:none" data-i18n="hook 模式：仅审批事件可感知，澄清/结束状态待验证">hook 模式：仅审批事件可感知，澄清/结束状态待验证</div>
               <label class="cfg-checkbox"><input id="cfgEnabled" type="checkbox">enabled</label>
               <div id="cfgError" class="cfg-error" role="alert" data-no-i18n></div>
               <div class="cfg-actions"><button class="btn primary" type="submit" data-i18n="set.addConfigSubmit">添加配置</button></div>
@@ -1013,6 +1013,7 @@ const ROWS = [
 ["已断开 · 重试","Disconnected · retry","切断 · 再試行"],
 ["返回会话","Back to sessions","セッションへ戻る"],
 ["需要澄清","Needs clarification","澄清が必要"],
+["会话已不再等待输入，待确认的澄清已收起","Session is no longer awaiting input; pending clarifications were dismissed","セッションは入力待ちではなくなったため、確認待ちのカードを閉じました"],
 ["待确认","Pending confirmation","確認待ち"],
 ["回答","Answer","回答"],
 ["回答已提交","Answer submitted","回答を送信しました"],
@@ -1861,11 +1862,32 @@ function onEvent(e, replay){
       c.answered = true;
       c.delivered = e.payload?.delivered !== false;
       c.result = c.delivered ? t("回答已提交") : t("回答已记录，等待 agent 侧支持");
-      renderQueue();
+      renderQueue(); renderCounts(); renderStatusline();
     }
-  } else if (e.type === "status"){
-    upsertSessionFromEvent(e);
-    if (!replay) notifySessionEnd(e);
+    } else if (e.type === "status"){
+      upsertSessionFromEvent(e);
+      // A clarification is only actionable while its session still awaits
+      // input. If the session resumes or reaches a terminal state (e.g. the
+      // agent gave up, or another client answered), drop the stale card
+      // immediately instead of waiting for a reload — reload already filters
+      // these via rawStatus/awaiting_input.
+      const sid = e.session_id || "";
+      const rawSt = e.payload && e.payload.status || "";
+      if (sid && rawSt && rawSt !== "awaiting_input"){
+        let dismissed = false;
+        for (const [rid, c] of S.clarifications){
+          if (c.sessionId === sid && !c.answered){
+            S.clarifications.delete(rid);
+            if (S.selectedClarification === rid) S.selectedClarification = null;
+            dismissed = true;
+          }
+        }
+        if (dismissed){
+          if (!S.selectedClarification) S.selectedClarification = [...S.clarifications.keys()][0] || null;
+          toast(t("会话已不再等待输入，待确认的澄清已收起"));
+        }
+      }
+      if (!replay) notifySessionEnd(e);
   } else if (e.type === "task" && e.payload && e.payload.task_id){
     refreshTasks();
   }
@@ -1890,6 +1912,7 @@ function upsertSessionFromEvent(e){
     S.sessions.push(s);
   }
   if (p.state) s.state = p.state;
+  if (p.status) s.rawStatus = p.status;
   if (p.cwd) s.cwd = p.cwd;
   if (p.origin) s.origin = p.origin;
   if (p.parent_session_id) s.parent = p.parent_session_id;
@@ -2025,8 +2048,16 @@ function mapTaskState(st){
   }
 }
 
+// Everything on the 放行台 that still needs a human decision: pending tool
+// approvals plus unanswered clarifications. Answered clarification cards
+// stay visible as a record but no longer count as actionable.
+function pendingActionCount(){
+  let n = S.pending.size;
+  for (const c of S.clarifications.values()) if (!c.answered) n++;
+  return n;
+}
 function renderCounts(){
-  const p = S.pending.size;
+  const p = pendingActionCount();
   $("#stPending").textContent = p;
   $("#tilePending").textContent = p;
   $("#navBadge").textContent = p;
@@ -2048,7 +2079,7 @@ function renderCounts(){
 function renderStatusline(){
   const kinds = [...new Set([...S.agents.map(a => a.kind)].filter(Boolean))].map(label).join("/");
   $("#slAgent").textContent = kinds || "—";
-  $("#slState").textContent = t("待放行") + " " + S.pending.size + " · " + t("会话") + " " + S.sessions.length;
+  $("#slState").textContent = t("待放行") + " " + pendingActionCount() + " · " + t("会话") + " " + S.sessions.length;
 }
 
 function updateRosterSeg(){
@@ -2198,7 +2229,7 @@ function onClarification(c){
       }));
     }
   } catch(err){ /* bridge hiccups must never break the queue */ }
-  renderQueue();
+  renderQueue(); renderCounts(); renderStatusline();
 }
 
 async function submitClarification(requestId){
@@ -2222,7 +2253,7 @@ async function submitClarification(requestId){
     toast(c.result);
   }
   c.submitting = false;
-  renderQueue();
+  renderQueue(); renderCounts(); renderStatusline();
 }
 
 function notifySessionEnd(e){
@@ -2241,7 +2272,15 @@ function notifySessionEnd(e){
   try {
     const bridge = window.AgentHubBridge;
     if (typeof bridge !== "undefined" && typeof bridge.notifySessionEnd === "function"){
-      bridge.notifySessionEnd(JSON.stringify({sessionId, status, agentKind, summary: p.content || p.summary || ""}));
+      // O7: cap at the notification boundary as well. A live frame.out
+      // status event carries the full content and reaches this function
+      // before the already-capped session_end envelope, so relying on the
+      // server-side envelope alone leaked long output into the notification.
+      // Cap by code points (surrogate-pair safe): 120 + ellipsis.
+      const raw = String(p.content || p.summary || "").trim();
+      const chars = Array.from(raw);
+      const summary = chars.length > 120 ? chars.slice(0, 120).join("") + "…" : raw;
+      bridge.notifySessionEnd(JSON.stringify({sessionId, status, agentKind, summary}));
     }
   } catch(err){ /* bridge hiccups must never break event rendering */ }
 }
@@ -2293,7 +2332,8 @@ function syncCfgMode(){
 // — the operator reviews and submits, so no config is ever created silently.
 function prefillAgentConfig(i){
   const r = S.agentRoster[i];
-  if (!r || r.status === "pending") return;
+  if (!r) return;
+  if (r.status === "pending"){ toast(t("待确认，暂不提供官方接入命令")); return; }
   if (!r.kind){ toast(t("该名单项暂无官方 kind，待确认")); return; }
   $("#cfgKind").value = r.kind;
   $("#cfgDisplayName").value = r.name || "";
@@ -2339,10 +2379,12 @@ function renderAgentConfigs(){
       const status = pending ? `<span class="pill tag-pending"><span class="dot"></span>待确认</span>`
         : `<span class="pill"><span class="dot"></span>${esc(r.status || "—")}</span>`;
       // O6 (v0.5): verified rows offer a one-click prefill into the config
-      // form below; pending rows (pi/Strix, N1) stay honest — disabled button
-      // and an explicit "no official command yet" note.
+      // form below; pending rows (pi/Strix, N1) stay honest — the tap gives
+      // an explicit toast ("no official command yet") instead of prefilling.
+      // Must stay tappable: a disabled button shows nothing on touch devices
+      // (audit acc-b: disabled title is hover-only, acceptance ② needs a tip).
       const prefill = pending
-        ? `<button class="btn" disabled title="${esc(t("待确认，暂不提供官方接入命令"))}">${esc(t("添加配置"))}</button>`
+        ? `<button class="btn" data-action="rosterPrefill" data-idx="${i}" title="${esc(t("待确认，暂不提供官方接入命令"))}">${esc(t("添加配置"))}</button>`
         : `<button class="btn" data-action="rosterPrefill" data-idx="${i}">${esc(t("添加配置"))}</button>`;
       return `
       <div class="row">
@@ -2666,6 +2708,7 @@ async function refreshSessions(){
     S.sessions = (se.sessions || []).map(s => ({
       id: s.id, kind: s.agentKind || "claude_code", version: "", instance: "hub",
       cwd: s.cwd, turns: s.turns, state: mapState(s.status),
+      rawStatus: s.status,
       title: s.title || "", origin: s.origin || "managed", parent: s.parentSessionId || "",
       tokensIn: s.inputTokens || 0, tokensOut: s.outputTokens || 0,
       answer: s.answer || "", agentSessionId: s.agentSessionId || "",
@@ -3930,7 +3973,7 @@ async function initialLoad(){
     }
     S.sessions = (se.sessions || []).map(s => ({
       id: s.id, kind: s.agentKind || "claude_code", version: "", instance: "hub",
-      cwd: s.cwd, turns: s.turns, state: mapState(s.status),
+      cwd: s.cwd, turns: s.turns, state: mapState(s.status), rawStatus: s.status,
       title: s.title || "", origin: s.origin || "managed", parent: s.parentSessionId || "",
       tokensIn: s.inputTokens || 0, tokensOut: s.outputTokens || 0,
       answer: s.answer || "", agentSessionId: s.agentSessionId || "",
@@ -3969,6 +4012,10 @@ async function initialLoad(){
     // A request stays open only until its clarification_resolved marker.
     S.clarifications = new Map(); S.selectedClarification = null;
     const resolvedClars = new Set();
+    // Only sessions still awaiting input own an actionable clarification. A
+    // request from a session that has since finished/interrupted must not
+    // resurrect as a permanent pending card and badge after a reload.
+    const awaitingClar = new Set(S.sessions.filter(s => s.rawStatus === "awaiting_input").map(s => s.id));
     for (const e of S.events){
       if (e.type === "clarification_resolved") resolvedClars.add(e.payload?.requestId || e.payload?.request_id);
     }
@@ -3977,6 +4024,7 @@ async function initialLoad(){
       const p = e.payload || {};
       const rid = p.requestId || p.request_id || "";
       if (!rid || resolvedClars.has(rid)) continue;
+      if (!awaitingClar.has(p.sessionId || e.session_id || "")) continue;
       S.clarifications.set(rid, {
         requestId: rid, sessionId: p.sessionId || e.session_id || "",
         agentKind: p.agentKind || "", question: p.question || "", cwd: p.cwd || "",

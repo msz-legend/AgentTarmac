@@ -68,8 +68,9 @@ Build（2026-12-22，S1-S3 + O1 连接性重构，HEAD 基线 00be644）：
 
 - A：登记/连接闭环——`GET/POST/DELETE /api/agent-configs`（console.go，迁移 0011 agent_configs 表）；roster 静态表带 connectHint；`agenthub-connect role=connector&kind=` WS 拨入携带身份参数（connector.go:593）；`connected` 实时判定（bridge.go KindConnected = connector 在线计数 ∪ hookSeen 15min TTL），liveness_test.go 全链路断言（dial→true→close→false→hook 衰减）通过。内置 kind 不再恒"已连接"（smoke 实测 AgentKinds() 为静态注册表，据此重构，见 decision-log T17）。
 - B：澄清与终态——`session_end` 事件按原始 status 透传（index.html wsToEvent + notifySessionEnd 判定改 payload.status，O3/T10）；summary 服务端 120 rune 截断（server.go contentSnippet，O7/T11，frame/hook 双路径单测 TestSessionEndSummaryTruncated）；回放重建澄清卡片（loadEventHistory 收集 clarification_resolved→未 resolved 重建 S.clarifications，O4/T14）；表单按 attachMode 联动（O5/T15）；roster「添加配置」预填、pending 项禁用（O6/T16）；澄清降级文案诚实化（O2/T12，"回答已记录，等待 agent 侧支持"）。
-- C：Android 通知链（ApprovalNotifier/MainActivity/AgentHubBridge）经 1de82f3/ffb29c1 已入主线；本轮新增事件在 WebView 内复用既有 desk 渲染，无原生改动；assembleDebug 通过（见本次收尾提交说明）。
-- Verify：荣耀真机 A/B/C 三条路线逐条实测——**待用户在场执行**（注入法构造澄清/终态场景，对照 §8 各条验收标准）；未实测前 O1-O7 验收状态一律记"待实测"，桌面/单测层证据如上。
+- C：Android 通知链（ApprovalNotifier/MainActivity/AgentHubBridge）经 1de82f3/ffb29c1 已入主线；本轮新增事件在 WebView 内复用既有 desk 渲染。真机走查后补一处原生改动：`MainActivity` 注册 `WebChromeClient` 的 `onJsConfirm/onJsAlert`（WebView 默认吞掉 `window.confirm/alert`，删除配置确认框在手机上完全不出现）；assembleDebug 通过。
+- Verify（2026-12-22 20:55–21:25，荣耀 YXDBB20902201027 + Windows daemon `127.0.0.1:18911` + `adb reverse`，`/acp/frame` 注入 ACP 事件构造场景）：**A/B/C/E 核心路径实测通过**。O1 用 `smoke_agent` connector 拨入后配置行变"已连接"、断开后变"未连接"；O2 提交回答返回 `delivered=false`，事件与 UI 都按"已记录，等待 agent 侧支持"呈现；O3 `completed` 真机到达 1 条通知，点通知落到会话详情并显示 full output；O4 daemon 重启后待确认卡片仍在且可提交，会话终态/恢复输入时卡片实时收起；O5/O6 模式联动、预填、待确认提示见 §8.1；O7 Android 通知正文 121 码点。证据为真机截图、`dumpsys notification` 与接口响应（验收临时文件未入库，数值记录于此）。
+- Verify 未覆盖：O3 的 `failed`/`closed`/hook `SessionEnd` 仅单测覆盖，未逐项真机复测；O2 `delivered=true` 路径因生产无 waiter 按 G2 不可达（不伪造）；未接真实第三方 Agent 做端到端（注入 args 均为本机构造）。残余问题与上线风险见 §8.1。
 
 ## 7. 明确不做（对齐 PRD §1.3）
 
@@ -119,3 +120,20 @@ Gate-1 卡片决策（4 条，全 confirmed，m06879）：
 | Verify | 荣耀真机 A/B/C 逐条验收（§4.4 表） | 证据回填 §6 |
 
 假设与待确认（承接 PRD 附录）：`clr_<hash>` 回传键一致性、Codex 状态事件、WS replay 窗口 —— 均不阻塞本轮（G2 已按降级口径实现）。
+
+### 8.1 真机走查发现与修订（验收实测，2026-12-22）
+
+| # | 走查发现（当前 → 问题） | 修订 / 结论 | 证据与状态 |
+|---|---|---|---|
+| R1 | 设置 → 添加配置 → 选 `acp-connector`：模式说明整行空白；中文源码里该 div 的初始文本为空，i18n 扫描把它当默认文本 | 初始文本放回中文说明；新增 `qa/scripts/i18n-empty-scan.py` 门禁（`empty-data-i18n: 0`） | 真机截图 + 扫描通过；已修 |
+| R2 | 设置 → 删除配置：手机点"删除"没有任何反应，桌面则弹 `confirm` | `MainActivity` 注册 `WebChromeClient`，`onJsConfirm/onJsAlert` 用原生 AlertDialog；取消/确认分别验证 | 真机取消保留、确认删除；已修 |
+| R3 | 设置 → 名单 pending 行（pi/Strix）：按钮禁用后无任何提示，触屏看不到 title | 改为可点击并 toast"待确认，暂不提供官方接入命令"，不预填、不提交 | 真机 toast 可见；已修 |
+| R4 | 顶栏/底部"待放行"只看 `S.pending`，放行台里的未答澄清不计入，出现"有卡片可答但徽标 0" | `pendingActionCount = pending approvals + unanswered clarifications`，顶栏、底部徽标、状态卡统一使用 | 真机 0↔1 随澄清出现/提交变化；已修 |
+| R5 | O7 通知：`frame.out` 的状态事件带全量输出，先于截断后的 `session_end` 到达手机，通知正文仍可能很长 | 通知边界再截一次：按码点 120 + `…`；列表仍用服务端截断摘要 | `dumpsys` 121 个 text 元素、以 `…` 结尾、无尾部标记；已修并复验 |
+| R6 | O2 提交回答后 `clarification_resolved` 记录 `delivered=true`，实际没有 waiter 送达 | `ResolveAgentResponse` 仅当存在 waiter 才写 `delivered=true`；无 waiter 写 `false`，UI 显示"回答已记录，等待 agent 侧支持" | 真机事件 `delivered=false`、UI 与之一致；已修 |
+| R7 | daemon 重启后待确认卡片消失；且重启前已显示过的卡片再提交会 404 | `RehydrateClarifications` 从最近 200 条 UI 事件中解包 `payload` 重建，限定未 resolved 且会话仍 `awaiting_input`；`NewServer` 时执行 | 真机重启后卡片仍在、提交 200 `delivered=false`；`TestClarificationRehydratesAfterRestart`；已修 |
+| R8 | O4 残留：会话未答而直接进入终态时，已答/未答的旧澄清卡仍留在放行台；刷新可能把旧 `clarification_request` 重新灌回 | 回放只保留会话 `rawStatus=awaiting_input` 的澄清；实时状态事件若不再是 `awaiting_input` 则移除未答卡、清选择并 toast | 真机 `awaiting_input→completed` 后待放行 1→0（截图 l1/l2）；单测；已修 |
+| R9 | **升级 daemon 后手机仍执行旧控制台 JS**：服务端响应已是 `Cache-Control: no-store` 且含新代码，荣耀 WebView 仍用旧脚本，导致 R8 修复在真机"看起来没生效" | 本轮手机侧手工清 `cache/WebView/Default/HTTP Cache` 后恢复。**永久修复待定**：Android WebView 设 `LOAD_NO_CACHE` 或静态资源版本化/首载自愈，根因待查 | 清缓存前后对照；**上线前必须处理（P1，未修，待确认）** |
+| R10 | `delivered=false` 后会话仍是 `awaiting_input`；daemon 重启后该会话在"会话"页显示红色"疑似失联"、继续/分叉禁用，顶栏却是"待放行 0" | 语义上不矛盾（没有可行动项，agent 侧未收到回答），但"回答已记录"与"疑似失联"并存缺少下一步指引；属真实回传能力缺口，本轮不改状态机 | 真机截图 m1/m2；**P2，待确认**（是否给"未送达"单独状态与文案） |
+
+走查观察（不阻塞验收，未修）：从通知点入详情时 "已加载历史事件" toast 出现两次（WebView 重进时初始化被触发两次，根因待确认）。

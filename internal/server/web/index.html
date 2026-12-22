@@ -38,6 +38,7 @@ button:disabled{cursor:not-allowed;opacity:.42}
 .id-more-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:210px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .id-more-menu .id-full{display:block;max-width:280px;overflow-wrap:anywhere;font-family:var(--mono);font-size:11px;color:var(--muted)}
 .kb-hint{margin-top:6px;color:var(--muted);font-size:12px}
+@media (max-width:700px){.kb-hint{display:none}}
 
 .app{display:grid;grid-template-rows:var(--top) 1fr var(--bottom);height:100vh;height:100dvh}
 
@@ -420,7 +421,8 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
         <div class="view-head">
           <div>
             <h1 data-i18n="desk.title">放行台</h1>
-            <p class="sub" data-i18n="desk.sub">本机所有 Agent 的权限请求汇到一处。键盘 1–4 决策，全程不需要鼠标。</p>
+<p class="sub" data-i18n="desk.sub">本机所有 Agent 的权限请求汇到一处。</p>
+<p class="sub kb-hint" data-i18n="desk.keys">键盘 1–4 决策，全程不需要鼠标。</p>
             <div class="kb-hint" data-i18n="desk.keys">快捷键仅在此页生效：↑/k 上一条、↓/j 下一条、1 放行一次、2 会话内放行、3 永久放行、4 拒绝。</div>
           </div>
         </div>
@@ -577,7 +579,7 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
         <div class="view-head">
           <div>
             <h1 data-i18n="rules.title">放行规则</h1>
-            <p class="sub" data-i18n="rules.sub">「在该 session 下放行」与「放行 Always」会写成审批记忆，后续同类请求自动放行；高危操作永远不自动放行。</p>
+<p class="sub" data-i18n="rules.sub">「本会话放行」与「永久放行」会写成审批记忆，后续同类请求自动放行；高危操作永远不自动放行。</p>
           </div>
           <div class="task-filter" id="ruleFilterBar">
             <input class="filter-input" id="ruleSearch" placeholder="搜索规则…" aria-label="搜索规则">
@@ -843,7 +845,7 @@ const ROWS = [
 ["事件流","Event Stream","イベントストリーム"],
 ["所有 Agent 的事件按时间顺序流动；daemon 生命周期内可回溯，持久审计在 SQLite。","Every agent's events in time order, replayable for the daemon's lifetime; durable audit lives in SQLite.","すべての Agent のイベントを時系列で。daemon の稼働中は遡及可能、永続監査は SQLite へ。"],
 ["放行规则","Policy Rules","承認ルール"],
-["「在该 session 下放行」与「放行 Always」会写成审批记忆，后续同类请求自动放行；高危操作永远不自动放行。","\"Allow in this session\" and \"Allow always\" become approval memories; later matching requests are auto-allowed. High-risk operations are never auto-approved.","「このセッションで承認」と「常に承認」は承認メモリになり、以降の同一リクエストは自動承認。高リスク操作は自動承認されません。"],
+["「本会话放行」与「永久放行」会写成审批记忆，后续同类请求自动放行；高危操作永远不自动放行。","\"Allow for this session\" and \"Allow always\" become approval memories; later matching requests are auto-allowed. High-risk operations are never auto-approved.","「このセッションで承認」と「常に承認」は承認メモリになり、以降の同一リクエストは自動承認。高リスク操作は自動承認されません。"],
 ["设置","Settings","設定"],
 ["本机 daemon 的连接信息与界面偏好。","Connection details and interface preferences for this machine's daemon.","本机 daemon の接続情報と表示設定。"],
 ["daemon 地址","Daemon address","daemon アドレス"],
@@ -861,14 +863,14 @@ const ROWS = [
 ["取消","Cancel","キャンセル"],
 ["确认拒绝","Confirm rejection","拒否を確定"],
 ["放行一次","Allow once","一度だけ許可"],
-["该 session 下放行","Allow in this session","このセッションで許可"],
-["放行 Always","Allow always","常に許可"],
+["本会话放行","Allow for this session","このセッションで許可"],
+["永久放行","Allow always","常に許可"],
 ["再次点击确认","Click again to confirm","もう一度クリックで確定"],
 ["拒绝","Reject","拒否"],
-["decision: allow_once","decision: allow_once","decision: allow_once"],
-["decision: allow_session","decision: allow_session","decision: allow_session"],
-["decision: allow_always · 二次确认","decision: allow_always · double confirm","decision: allow_always · 二重確認"],
-["decision: reject_once · 复验说明写入 note","decision: reject_once · note recorded","decision: reject_once · note recorded"],
+["只允许这一次","Only this once","今回のみ許可"],
+["本会话内同类操作不再询问","Same tools in this session won't ask again","このセッションでは再度確認しません"],
+["以后同类操作都不再询问 · 需二次确认","Same tools never ask again · double confirm","以後も確認しません · 二重確認"],
+["本次不执行 · 可填写原因供记录","Not this time · add an optional reason","今回は実行しない · 理由を記録できます"],
 ["仅展示 · 需原窗口处理","Display only · handle in the original window","表示のみ · 元のウィンドウで処理"],
 ["信息不完整 · 仅可查看","Incomplete context · view only","情報不完全 · 表示のみ"],
 ["该请求来自重启前，需回到原窗口处理","Raised before the last restart · handle it in the original window","再起動前のリクエスト · 元のウィンドウで処理してください"],
@@ -930,12 +932,17 @@ const ROWS = [
 ["会话失败","Session failed","セッション失敗"],
 ["任务完成","Task finished","タスク完了"],
 ["错误","Error","エラー"],
-["永久放行需要二次确认：请再点击一次「放行 Always」","Permanent allow needs a second confirmation — click \"Allow always\" once more","永久許可には二次確認が必要です — もう一度「常に許可」をクリック"],
+["永久放行需二次确认：请再点一次「永久放行」","Permanent allow needs a second confirmation — tap \"Allow always\" once more","永久許可には二次確認が必要です — もう一度「常に許可」をタップ"],
 ["放行队列已清空 · 新请求会即时出现在这里","Clearance queue is empty — new requests appear here instantly","承認キューは空です — 新しいリクエストはここに即座に表示されます"],
-["该请求已由其他标签页处理，已同步最近结果","Another tab handled this request — latest result synced","別タブで処理されました — 最新結果を同期しました"],
+["该请求已在其他窗口处理过，已同步最新结果","Handled in another window — latest result synced","別のウィンドウで処理されました — 最新結果を同期しました"],
 ["用户问题","Your question","あなたの質問"],
 ["近期会话","Recent session","直近のセッション"],
 ["权限选项","Permission options","権限オプション"],
+["Agent 给出的选项","Options offered by the agent","Agent の選択肢"],
+["本次放行","Allow once","今回のみ許可"],
+["会话内放行","Allow in session","セッション内で許可"],
+["永久拒绝","Always reject","常に拒否"],
+["拒绝一次","Reject once","一度だけ拒否"],
 ["任务描述","Task prompt","タスク内容"],
 ["days","days","日"],
 ["推送通知（Service Worker）","Push notifications (Service Worker)","プッシュ通知（Service Worker）"],
@@ -1042,7 +1049,7 @@ const ROWS = [
 ["保存成功","Saved","保存しました"],
 ["规则已删除","Rule deleted","ルールを削除しました"],
 ["记忆已删除","Memory deleted","メモリを削除しました"],
-["该请求已由其他标签页处理，已同步最近结果","Another tab handled this request; latest result synced","別タブで処理済み。最新結果を同期しました"],
+["该请求已在其他窗口处理过，已同步最新结果","Handled in another window; latest result synced","別のウィンドウで処理済み。最新結果を同期しました"],
 ];
 const KV = {
   en:{
@@ -1051,7 +1058,8 @@ const KV = {
     "panel.agents":"Agent roster","panel.pending":"Pending approvals","panel.recent":"Recent events","cont.title":"Continue this session",
     "board.sub":"Every agent on this machine — state, pending approvals and recent events on one screen.",
     "deny.cancel":"Cancel","deny.confirm":"Confirm rejection","deny.placeholder":"Reason (audit note)","deny.title":"Reject this request","deny.warn":"The tool call will not run after rejection. Your note goes into the audit trail.",
-    "desk.sub":"Every permission request on this machine lands here. Keys 1-4 decide, no mouse needed.",
+    "desk.sub":"Every permission request on this machine lands here.",
+    "desk.keys":"Keys 1-4 decide, no mouse needed.",
     "empty.none":"No data yet",
     "roster.active":"Active only","roster.all":"All",
     "rules.sub":"Allow-in-session and Always-allow verdicts become rules that auto-allow matching requests; high-risk operations are never auto-allowed.",
@@ -1098,7 +1106,8 @@ const KV = {
     "panel.agents":"Agent 一覧","panel.pending":"承認待ちリクエスト","panel.recent":"最近のイベント","cont.title":"このセッションを続行",
     "board.sub":"このマシンの全 Agent の状態・承認待ち・最近のイベントを一枚で。",
     "deny.cancel":"キャンセル","deny.confirm":"却下を確認","deny.placeholder":"理由（監査メモ）","deny.title":"このリクエストを却下","deny.warn":"却下するとツール呼び出しは実行されません。メモは監査記録に残ります。",
-    "desk.sub":"このマシンの全承認リクエストがここに集まります。キー 1-4 で判定、マウス不要。",
+    "desk.sub":"このマシンの全承認リクエストがここに集まります。",
+    "desk.keys":"キー 1-4 で判定、マウス不要。",
     "empty.none":"データなし",
     "roster.active":"稼働のみ","roster.all":"すべて",
     "rules.sub":"セッション内許可・常に許可の判定はルールになり、以後の同一要求を自動許可します。高リスクは決して自動許可されません。",
@@ -1379,7 +1388,11 @@ function refreshPending(){
   api("/api/permission-requests?outcome=pending").then(j => {
     const next = new Map();
     for (const r of (j.permissionRequests || [])) next.set(r.requestId, pendingFromDTO(r));
-    for (const id of S.pending.keys()) if (next.has(id)) next.set(id, S.pending.get(id));
+    // REST is authoritative for known ids: it carries capabilities.deducible,
+    // so a replayed pre-restart request gets downgraded to view-only even if
+    // a replayed frame.out card already sat in memory with decision buttons.
+    // Entries only the WS knows about (push/refresh race) are kept.
+    for (const [id, card] of S.pending.entries()) if (!next.has(id)) next.set(id, card);
     S.pending = next; if (!S.selected || !S.pending.has(S.selected)) S.selected = [...S.pending.keys()][0] || null; renderAll();
   }).catch(() => {});
 }
@@ -1518,6 +1531,7 @@ function friendlyError(err){
   if (code === "terminal_unavailable") return t("该会话当前无法打开终端") + "：" + raw;
   if (code === "fork_not_continuable") return t("分叉副本无法继续") + "：" + raw;
   if (/CLI not found in PATH/i.test(raw)) return t("未找到 CLI：请安装对应 Agent 命令行工具并加入 PATH") + "（" + raw + "）";
+  if (/failed to fetch|networkerror|load failed|err_(connection|network)|network request failed/i.test(raw)) return t("连不上 AgentHub 服务：请确认电脑上的 daemon 正在运行，且手机与电脑网络互通");
   // P2-10 ②: name the actual startup flags — the settings page has no
   // webhook entry, so pointing there was a dead end.
   if (/no webhook notifier configured/i.test(raw)) return t("未配置通知通道：请用 -feishu-webhook 或 -wecom-webhook 参数启动 daemon 后重试") + "（README · 通知配置）";
@@ -1919,6 +1933,16 @@ function renderQueue(){
   updateHash();
 }
 
+// Human-readable labels for ACP permission option kinds; unknown kinds fall
+// back to the raw kind string instead of protocol ids like "opt1".
+const OPT_LABEL = {
+  allow_once: "本次放行",
+  allow_session: "会话内放行",
+  allow_always: "永久放行",
+  reject_once: "拒绝一次",
+  reject_always: "永久拒绝"
+};
+
 function stripHTML(r){
   const sel = S.selected === r.request_id;
   const tool = r.tool || "";
@@ -1941,13 +1965,17 @@ function stripHTML(r){
     ctxRows.push(`<div><span class="strip-label">${esc(t("近期会话"))}</span><ul class="strip-recent">${recent.slice(-4).map(x => `<li>${esc((x && x.text) || "")}</li>`).join("")}</ul></div>`);
   }
   if (opts.length){
-    ctxRows.push(`<div><span class="strip-label">${esc(t("权限选项"))}</span><div class="opt-row">${opts.map(o => `<span class="opt-chip ${esc(String(o.kind||"").toLowerCase())}">${esc(o.optionId || "")}${o.name ? " · " + esc(o.name) : ""}</span>`).join("")}</div></div>`);
+    ctxRows.push(`<div><span class="strip-label">${esc(t("Agent 给出的选项"))}</span><div class="opt-row">${opts.map(o => {
+      const k = String(o.kind||"").toLowerCase();
+      const name = o.name && o.name !== o.kind ? String(o.name) : "";
+      return `<span class="opt-chip ${esc(k)}">${esc(t(OPT_LABEL[k] || k))}${name ? " · " + esc(name) : ""}</span>`;
+    }).join("")}</div></div>`);
   }
   return `
   <div class="strip ${sel ? "sel" : ""}" data-id="${esc(r.request_id)}" tabindex="0" role="button"
        aria-selected="${sel}" aria-label="${esc(tool)}">
     <div class="strip-head">
-      <span class="strip-id">${esc(r.request_id)}</span>
+      <span class="strip-id" title="${esc(r.request_id)}">#${esc(String(r.request_id||"").replace(/^pr_/,"").slice(0,6))}</span>
       <span class="strip-tool">${esc(label(kindOf(r.agent, r.session_id)))} · ${esc(tool)}</span>
       <span class="risk ${risk}">${esc(risk)}</span>
       ${pillFor("waiting_approval")}
@@ -1960,19 +1988,19 @@ function stripHTML(r){
     ${answerable ? `<div class="dec-row">
       <button class="dec allow" data-dec="allow" data-id="${esc(r.request_id)}">
         <span class="k"><span class="keynum">1</span>${esc(t("放行一次"))}</span>
-        <span class="d">${esc(t("decision: allow_once"))}</span>
+        <span class="d">${esc(t("只允许这一次"))}</span>
       </button>
       <button class="dec session" data-dec="allowSession" data-id="${esc(r.request_id)}">
-        <span class="k"><span class="keynum">2</span>${esc(t("该 session 下放行"))}</span>
-        <span class="d">${esc(t("decision: allow_session"))}</span>
+        <span class="k"><span class="keynum">2</span>${esc(t("本会话放行"))}</span>
+        <span class="d">${esc(t("本会话内同类操作不再询问"))}</span>
       </button>
       <button class="dec always ${armed ? "arm" : ""}" data-dec="allowAlways" data-id="${esc(r.request_id)}">
-        <span class="k"><span class="keynum">3</span>${esc(armed ? t("再次点击确认") : t("放行 Always"))}</span>
-        <span class="d">${esc(t("decision: allow_always · 二次确认"))}</span>
+        <span class="k"><span class="keynum">3</span>${esc(armed ? t("再次点击确认") : t("永久放行"))}</span>
+        <span class="d">${esc(t("以后同类操作都不再询问 · 需二次确认"))}</span>
       </button>
       <button class="dec deny" data-dec="deny" data-id="${esc(r.request_id)}">
         <span class="k"><span class="keynum">4</span>${esc(t("拒绝"))}</span>
-        <span class="d">${esc(t("decision: reject_once · 复验说明写入 note"))}</span>
+        <span class="d">${esc(t("本次不执行 · 可填写原因供记录"))}</span>
       </button>
     </div>` : `<div class="strip-meta" style="margin-top:8px"><strong>${esc(t("信息不完整 · 仅可查看"))}</strong> · ${esc(t("该请求来自重启前，需回到原窗口处理"))}</div>`}
   </div>`;
@@ -2788,12 +2816,12 @@ async function decide(id, choice, note){
     // converges instead of showing a conflict error.
     if (e.status === 409 && e.body && e.body.alreadyResolved){
       res = e.body;
-      toast(t("该请求已由其他标签页处理，已同步最近结果"));
+    toast(t("该请求已在其他窗口处理过，已同步最新结果"));
     } else { toast(friendlyError(e)); return; }
   }
   if (res && res.requiresConfirmation){
     S.confirmArm.add(id);
-    toast(t("永久放行需要二次确认：请再点击一次「放行 Always」"));
+  toast(t("永久放行需二次确认：请再点一次「永久放行」"));
     renderQueue();
     return;
   }
@@ -3492,9 +3520,12 @@ async function initialLoad(){
     try {
       const pr = await api("/api/permission-requests?outcome=pending");
       for (const r of (pr.permissionRequests || [])){
-        if (!S.resolvedIds.has(r.requestId) && !S.pending.has(r.requestId)){
-          S.pending.set(r.requestId, pendingFromDTO(r));
-        }
+        // REST is authoritative even for ids the event replay already added:
+        // replayed frame cards are built with decision buttons, but the DB
+        // row knows capabilities.deducible — a pre-restart request without
+        // command context must render view-only, not offer decisions that
+        // the server will refuse.
+        if (!S.resolvedIds.has(r.requestId)) S.pending.set(r.requestId, pendingFromDTO(r));
       }
     } catch(err){}
     if (S.pending.size && !S.selected) S.selected = [...S.pending.keys()][0];

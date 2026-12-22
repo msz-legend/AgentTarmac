@@ -2,6 +2,8 @@ plugins {
     id("com.android.application")
 }
 
+import java.util.Properties
+
 android {
     namespace = "com.agenttarmac.console"
     compileSdk = 35
@@ -10,13 +12,32 @@ android {
         applicationId = "com.agenttarmac.console"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.1"
     }
 
+    // Release signing reads android/keystore/keystore.properties (gitignored).
+    // Without that file (e.g. CI without secrets) release falls back to the
+    // debug key so the build still produces an installable artifact.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore/keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (keystoreProps.isNotEmpty()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (keystoreProps.isNotEmpty()) signingConfigs.getByName("release")
+                else signingConfigs.getByName("debug")
         }
     }
 

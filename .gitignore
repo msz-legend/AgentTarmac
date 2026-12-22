@@ -45,3 +45,5 @@ qa/vibe-trial/*
 !qa/vibe-trial/shims-src/
 qa/e2e/.tmp/
 qa/e2e/artifacts/
+
+android/keystore/

@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.text.InputType;
 import android.view.View;
 import android.webkit.WebBackForwardList;
@@ -53,6 +54,9 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     private AlertDialog currentDialog;
     private boolean enteringEntry;
     private boolean tryingDirect;
+    private String consoleVersion;   // last console version seen (R9 heal)
+    private boolean healingConsole;  // a heal reload is in flight
+    private int healsUsed;           // bounded: max 2 heal reloads per process
     private ApprovalNotifier notifier;
     private boolean openDeskOnLoad;
     private ActivityResultLauncher<String> notifyPermissionLauncher;
@@ -96,6 +100,13 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        // R9 (PRD v0.5): after a daemon upgrade an Honor WebView kept running
+        // the OLD console JS even though the response was Cache-Control:
+        // no-store — manual WebView-cache clearing was the only recovery.
+        // Defense 1: never serve the entry document from the local cache;
+        // every load goes to the network (the console is a single embedded
+        // HTML file, so this costs one round trip).
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setTextZoom(100);
@@ -115,6 +126,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                     pendingEventJson = null;
                     view.evaluateJavascript(script, null);
                 }
+                checkConsoleVersion(view);
             }
 
             @Override
@@ -216,7 +228,110 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         if (web != null) {
             web.evaluateJavascript(
                     "try{window.__agenthubWake&&__agenthubWake()}catch(e){}", null);
+            // R9: a daemon upgraded while the app sat in recents leaves the
+            // WebView on the old console with no page load to re-check; probe
+            // the version stamp on every foreground return.
+            if (pairing != null) {
+                checkConsoleVersion(web);
+            }
         }
+    }
+
+    // R9 defense 2 probe, step 1: from the LIVE page fetch /healthz (same
+    // origin, unauthenticated) and stash "ok|<serverVersion>|<domVersion>" —
+    // or "err|<domVersion>" when the daemon is unreachable or its healthz has
+    // no version yet (pre-R9 daemons are skipped entirely). Two-step because
+    // evaluateJavascript cannot await a Promise on older WebViews.
+    private static final String CONSOLE_VERSION_PROBE_JS =
+            "try{(function(){"
+                    + "var d=(window.__TARMAC_BOOT__&&window.__TARMAC_BOOT__.version)||'';"
+                    + "var done=false;"
+                    + "var fin=function(s){if(done)return;done=true;"
+                    + "  window.__TARMAC_VER_PROBE__=(s===null?'err|'+d:'ok|'+s+'|'+d);};"
+                    + "var t=setTimeout(function(){fin(null)},3000);"
+                    + "fetch('/healthz',{cache:'no-store'})"
+                    + ".then(function(r){return r.json()})"
+                    + ".then(function(j){clearTimeout(t);fin(String(j.version||''))})"
+                    + ".catch(function(){clearTimeout(t);fin(null)});"
+                    + "})()}catch(e){window.__TARMAC_VER_PROBE__='err|'}";
+
+    // R9 defense 2 probe, step 2: read and clear the stash; runs ~900ms after
+    // the fetch was kicked off (loopback round trip is far faster).
+    private static final String CONSOLE_VERSION_READ_JS =
+            "(function(){var v=window.__TARMAC_VER_PROBE__||'';"
+                    + "window.__TARMAC_VER_PROBE__='';return v;})()";
+
+    // R9 defense 2: the live page's stamp is compared against the SERVER's
+    // current version (fetched from the page itself), so an upgrade that
+    // happened while the app sat in recents is caught on the next foreground
+    // return even though no page load occurred. On a mismatch force ONE
+    // reload so a cache that ignored LOAD_NO_CACHE still converges. Logged to
+    // logcat (tag AgentHub) so real-device verification has evidence.
+    private void checkConsoleVersion(WebView view) {
+        if (healsUsed >= 2) return;
+        view.evaluateJavascript(CONSOLE_VERSION_PROBE_JS, ign ->
+                handler.postDelayed(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    view.evaluateJavascript(CONSOLE_VERSION_READ_JS, value -> {
+                        String raw = unquote(value);
+                        if (raw.isEmpty()) return;
+                        String[] parts = raw.split("\\|", 3);
+                        // wire format "ok|<server>|<dom>" (CONSOLE_VERSION_PROBE_JS)
+                        String dom = parts.length > 2 ? parts[2] : "";
+                        if ("err".equals(parts[0])) {
+                            // daemon unreachable or unversioned healthz: cannot judge
+                            return;
+                        }
+                        String server = parts.length > 1 ? parts[1] : "";
+                        if (healingConsole) {
+                            if (server.isEmpty()) return; // confirm on a later probe
+                            healingConsole = false;
+                            if (dom.equals(server)) {
+                                Log.i("AgentHub", "console version " + server
+                                        + " confirmed fresh after heal");
+                                return;
+                            }
+                            Log.i("AgentHub", "console heal: still stale (" + dom
+                                    + " vs " + server + "), retrying");
+                            healsUsed++;
+                            healingConsole = true;
+                            view.reload();
+                            return;
+                        }
+                        if (dom.isEmpty()) {
+                            if (consoleVersion == null) {
+                                return; // not a hub console page yet (portal/error)
+                            }
+                            // We had a console before but this page has no stamp:
+                            // error page or a pre-versioning build. Recover with one
+                            // bounded reload.
+                            Log.i("AgentHub", "console page lost version stamp;"
+                                    + " reload once to recover");
+                            healsUsed++;
+                            healingConsole = true;
+                            view.reload();
+                            return;
+                        }
+                        consoleVersion = dom;
+                        if (server.equals(dom)) return;
+                        Log.i("AgentHub", "console version changed " + dom + " -> " + server
+                                + "; reload once to drop stale cache");
+                        healsUsed++;
+                        healingConsole = true;
+                        view.reload();
+                    });
+                }, 900));
+    }
+
+    /** Strips the JS-string quotes evaluateJavascript wraps results in. */
+    private static String unquote(String v) {
+        if (v == null) return "";
+        v = v.trim();
+        if (v.isEmpty() || v.equals("null")) return "";
+        if (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"")) {
+            return v.substring(1, v.length() - 1);
+        }
+        return v;
     }
 
     @Override

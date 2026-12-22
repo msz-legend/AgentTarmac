@@ -435,10 +435,16 @@ func (s *Server) Handler() http.Handler {
 // ------------------------------------------------------------------- routes
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	// R9 (PRD v0.5): expose the console build version on the unauthenticated
+	// health endpoint so the phone shell can detect a stale WebView page after
+	// an in-place daemon upgrade (the page's JS cannot know the server moved).
+	// Version-string disclosure is accepted: the daemon binds loopback by
+	// default and the value reveals no credentials or topology.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"agentKinds": s.bridge.AgentKinds(),
 		"time":       time.Now().Format(time.RFC3339),
+		"version":    Version,
 	})
 }
 

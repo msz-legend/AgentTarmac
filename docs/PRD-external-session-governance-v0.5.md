@@ -165,8 +165,8 @@ hook 侧：`hub-hook install` 向 Claude Code `settings.json` 写 `PreToolUse` +
 1. daemon 重启或手机重开：重新拉取事件历史，未解决且所属会话仍 `awaiting_input` 的澄清重建为待确认卡片，可继续提交（200，按真实 waiter 情况返回 `delivered`，O4）。
 2. 会话未经回答即 `completed/failed/closed`，或恢复为 `running`：放行台移除该会话的未答卡、顶部"待放行"与底部徽标同步扣减；之后刷新也不复活（O4）。
 3. 从结束通知点入：打开会话详情回看状态与完整输出；返回不残留旧澄清。
-4. 未送达现状：`delivered=false` 时 agent 未实际收到回答，会话可能仍是 `awaiting_input`；daemon 重启后"会话"页可能显示"疑似失联"。当前如实提示、不改会话状态机；是否增加"未送达"独立状态待确认（§附 R10）。
-5. 升级 daemon 后若手机仍执行旧控制台脚本：本轮以清理 WebView HTTP 缓存恢复；永久自愈方案上线前处理（§附 R9）。
+4. 未送达（R10，已修）：`delivered=false` 表示 agent 未实际收到回答。澄清卡显示"未送达"状态 pill；daemon 重启后未送达卡按 `clarification_resolved(delivered=false)` 事件重建；文案为"回答已记录，但未送达：请在原会话窗口跟进该任务"。会话状态机不变，重启后列表可能仍显示"疑似失联"，卡内状态即下一步指引。
+5. 升级 daemon 自愈（R9，已修）：手机壳每次回到前台或页面加载完成时，经页面内 `fetch('/healthz')` 比对服务端版本与页面内嵌版本，不一致则重载一次（每进程最多 2 次），无需手工清缓存；WebView 入口禁用 HTTP 缓存。
 
 ### 4.4 每个优化点的详细说明与验收标准
 
@@ -199,8 +199,8 @@ hook 侧：`hub-hook install` 向 Claude Code `settings.json` 写 `PreToolUse` +
 - **迭代 3（P2，可选）**：O8（通知渠道拆分）、O9（错误码收敛）。
 - **单独评审（新增）**：N1（pi/Strix 官方路径），决定后才决定是否排期；不通过则 80% 目标缺口在文档中保持透明。
 - **实测修订（v0.5.1，P0/P1 修复随验收一并落地）**：真机走查又发现 8 处实现缺陷（中文模式说明空白、Android 删除确认框不出现、pending 名单提示不可见、待放行计数漏澄清、通知边界未截断全量输出、无 waiter 仍记 delivered=true、重启后回答 404、会话结束后旧澄清卡残留），均已修复并复验；详见 `docs/solution-design-external-session-governance.md` §8.1 R1–R8。验收证据回填 §6/§8.1。
-- **上线前必须处理（新发现，P1）**：R9 升级 daemon 后荣耀 WebView 仍执行旧控制台 JS（清 HTTP 缓存可恢复，根因待确认；需 WebView `LOAD_NO_CACHE` 或资源版本化自愈）。
-- **留待产品确认（P2）**：R10 `delivered=false` 后会话仍 `awaiting_input`、重启后列表显示"疑似失联"，与"回答已记录"并存的下一步指引；以及通知点入时"已加载历史事件"toast 重复一次的表面噪音。
+- **已修（原 P1，R9）**：升级 daemon 后荣耀 WebView 旧控制台 JS——已上线三层自愈（WebView `LOAD_NO_CACHE` + `/healthz` 版本比对 + 前台/页面完成时自动重载，每进程限 2 次）；真机升级/回退双向命中并收敛。
+- **已修（原 P2，R10）**：`delivered=false` 的"未送达"状态 pill、重启后重建未送达卡与跟进文案已上线（338a144）。留待产品确认仅剩：通知点入时"已加载历史事件"toast 重复一次的表面噪音。
 
 ---
 
@@ -210,7 +210,7 @@ hook 侧：`hub-hook install` 向 Claude Code `settings.json` 写 `PreToolUse` +
 - 澄清回答的回传键：`clr_<hash>` 与 agent 原始 requestId 是否一致（O2 的前置）。
 - Codex 状态事件（Notification/SessionEnd）能否上报（D5 决策里 Codex 待确认）。
 - 真实回答回传通道是否接入、由哪个生产组件注册 waiter（connector 回传路径或 daemon 自身）；未接入前 O2 固定按 `delivered=false` 降级，不声称送达。
-- R9：荣耀 WebView 无视 `Cache-Control: no-store` 继续执行旧 JS 的根因与永久修复（WebView `LOAD_NO_CACHE` / 静态资源版本化 / 首载自愈），上线前关闭。
-- R10：`delivered=false` 的会话在重启后显示"疑似失联"，是否新增"未送达/待接续"状态或文案，保留待确认。
+- R9（已解决，P1 关闭）：荣耀 WebView 缓存旧 JS 的精确根因未再深究，但三层自愈（`LOAD_NO_CACHE` + `/healthz` 版本比对 + 自动重载）已在真机验证升级/回退双向收敛，无需手工清缓存。
+- R10（已解决，P2 关闭）：`delivered=false` 已有"未送达"状态、重建与文案（338a144）；"未送达"不再升级为独立会话级状态，卡内指引已足够。
 - 真机验收使用注入的 ACP 事件（本机构造 args）；真实 Claude Code/Codex 等 Agent 的澄清与终态端到端、O3 `failed/closed`/hook `SessionEnd` 真机路径未逐项验证。
 - WS replay 窗口大小，决定 daemon 重启后 `notified` 内存去重表丢失是否导致重复通知。

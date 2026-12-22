@@ -146,3 +146,4 @@ WSStreamMsg = { id:string, kind:"ws_open"|"ws_frame"|"ws_close",
   - **V6 通过**（`54d31e5`）：坏 secret → 弹层仅一行「自动配对失败： invalid pairing secret」（此前 `showPairNotice` 委托 `showAuth` 导致 `#authError`+`#pairState` 同消息两行）；好 secret → 直入态势页。
   - **V7（会话持久化）通过**（`0f1c21e`）：consoleSession 落盘 `<data>/console-sessions.json`（仅 token SHA-256，tmp+rename 原子写 0600）——daemon 重启后手机凭持久化会话直接恢复，未发生 re-pair（会话数不变）；坏文件降级空启动、过期条目不复活（单测 3 条 + `go test ./...` 全绿）。
 - 收敛清理：测试进程（relay/daemon）与残留（`data-verify/`、`data-conv/`、注入 JSON、临时日志、`.ah-token`）已删除；保留 4 张验收截图（`v4-final-b.png`、`v6-retest-b.png`、`v6-retest-c.png`、`v7-restart-b.png`）。
+- OPPO 复测轮（PKB110，2026-12-22 10:18–10:35，relay 本地 + adb reverse）：V1 注入 QR 自动配对（`oppo-v1.png`）、V2 杀 app 重启恢复（`oppo-v2.png`）、V7 daemon+app 双重启免 re-pair（会话数保持 1，`oppo-v7.png`）、V4 **全链路**通过——后台注入 → 放行台实时出现卡片（medium，四决策按钮）→ 点「放行一次」→ 队列清空 + 服务端 `outcome=approved`（`oppo-v4-approved.png`、`oppo-v4-approved.png` 前置 `oppo-v4-desk.png`）。至此 V1/V2/V4/V7 在 Honor 与 OPPO 双机型均通过。

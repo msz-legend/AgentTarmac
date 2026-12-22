@@ -1037,7 +1037,9 @@ const ROWS = [
 ["kind 不能为空","kind cannot be empty","kind は必須です"],
 ["kind 已存在 / 已接入","kind already exists / is attached","kind は既に登録済みです"],
 ["attachMode 非法：仅支持 acp-connector 或 hook","Invalid attachMode: only acp-connector or hook are supported","attachMode が不正です：acp-connector または hook のみ対応"],
-["回答已记录，等待 agent 侧支持","Answer recorded — awaiting agent-side delivery support","回答は記録しました。エージェント側の対応待ちです"],
+    ["回答已记录，但未送达：请在原会话窗口跟进该任务","Answer recorded, but not delivered — follow up in the original session window","回答は記録しましたが未達です — 元のセッション画面でフォローアップしてください"],
+    ["未送达","Not delivered","未達です"],
+    ["已回答","Answered","回答済み"],
 ["终端连接失败","Terminal connection failed","ターミナル接続に失敗しました"],
 ["查看会话","View session","セッションを表示"],
 ["疑似失联","stale (no heartbeat)","応答なし（疑い）"],
@@ -1762,7 +1764,7 @@ function wsToEvent(m){
   if (m.type === "clarification_resolved"){
     const p = m.payload || {};
     return {ts, type:"clarification_resolved", session_id:m.sessionId || p.sessionId || "",
-      payload:{request_id: m.requestId || p.requestId || "", delivered: m.delivered !== false && p.delivered !== false}};
+      payload:{request_id: m.requestId || p.requestId || "", delivered: m.delivered !== false && p.delivered !== false, answer: m.answer || p.answer || ""}};
   }
   if (m.type === "agent.request") return {ts, type:"task", payload:{action:"dispatch", method:m.method, request_id:m.requestId}};
   if (m.type === "agent.response") return {ts, type:"task", payload:{action:"finished", request_id:m.requestId}};
@@ -1861,7 +1863,7 @@ function onEvent(e, replay){
     if (c && !c.answered){
       c.answered = true;
       c.delivered = e.payload?.delivered !== false;
-      c.result = c.delivered ? t("回答已提交") : t("回答已记录，等待 agent 侧支持");
+      c.result = c.delivered ? t("回答已提交") : t("回答已记录，但未送达：请在原会话窗口跟进该任务");
       renderQueue(); renderCounts(); renderStatusline();
     }
     } else if (e.type === "status"){
@@ -2127,12 +2129,20 @@ function clarificationHTML(c){
   const sel = S.selectedClarification === c.requestId;
   const agent = label(c.agentKind || "");
   const q = c.question || "";
+  // R10 (PRD v0.5): the head pill reflects the answer lifecycle, not a
+  // permanent "待确认" — answered cards show 已回答, and an answer that never
+  // reached the agent shows the honest 未送达 state with a warn result line.
+  const pill = c.answered
+    ? (c.delivered === false
+        ? `<span class="pill s-failed"><span class="dot"></span>${esc(t("未送达"))}</span>`
+        : `<span class="pill s-finished"><span class="dot"></span>${esc(t("已回答"))}</span>`)
+    : `<span class="pill s-waiting_approval"><span class="dot"></span>${esc(t("待确认"))}</span>`;
   const result = c.result
     ? `<div class="clarification-result ${c.delivered === false ? "warn" : ""}">${esc(c.result)}</div>` : "";
   const input = c.answer
     ? `<div class="strip-context"><div><span class="strip-label">${esc(t("回答"))}</span><div class="strip-context-line">${esc(c.answer)}</div></div></div>` : "";
   const actions = c.answered
-    ? `<div class="clarification-result ${c.delivered === false ? "warn" : ""}">${esc(c.result || (c.delivered ? t("回答已提交") : "回答已记录，等待 agent 侧支持"))}</div>`
+    ? `<div class="clarification-result ${c.delivered === false ? "warn" : ""}">${esc(c.result || (c.delivered ? t("回答已提交") : t("回答已记录，但未送达：请在原会话窗口跟进该任务")))}</div>`
     : `<textarea class="clarification-input" data-clarification-input="${esc(c.requestId)}" placeholder="${esc(t("输入回答…"))}" data-no-i18n>${esc(c.answer || "")}</textarea>
        <div class="modal-actions"><button class="btn primary" data-action="submitClarification" data-id="${esc(c.requestId)}">${esc(t("提交"))}</button></div>`;
   return `
@@ -2140,7 +2150,7 @@ function clarificationHTML(c){
     <div class="strip-head">
       <span class="strip-id" title="${esc(c.requestId)}">#${esc(String(c.requestId).replace(/^clr_/,"").slice(0,6))}</span>
       <span class="strip-tool">${esc(agent)} · 需要澄清</span>
-      <span class="pill s-waiting_approval"><span class="dot"></span>${esc(t("待确认"))}</span>
+      ${pill}
       <span class="strip-time">${esc(fmtTime(c.ts))}</span>
     </div>
     ${q ? `<div class="strip-context"><div><span class="strip-label">${esc(t("需要澄清"))}</span><div class="strip-context-line">${esc(q)}</div></div></div>` : ""}
@@ -2246,7 +2256,7 @@ async function submitClarification(requestId){
       {method:"POST", body: JSON.stringify({answer}), idempotencyKey: "clarification-answer-" + requestId + "-" + crypto.randomUUID()});
     c.answered = true;
     c.delivered = j && j.delivered !== false;
-    c.result = c.delivered ? t("回答已提交") : "回答已记录，等待 agent 侧支持";
+    c.result = c.delivered ? t("回答已提交") : t("回答已记录，但未送达：请在原会话窗口跟进该任务");
     toast(c.result);
   } catch(e){
     c.result = friendlyError(e);
@@ -4029,6 +4039,36 @@ async function initialLoad(){
         requestId: rid, sessionId: p.sessionId || e.session_id || "",
         agentKind: p.agentKind || "", question: p.question || "", cwd: p.cwd || "",
         ts: e.ts, rebuilt: true,
+      });
+    }
+    // R10 (PRD v0.5): an answered-but-undelivered clarification must survive
+    // a reload as a read-only record — otherwise the "回答已记录" card
+    // vanishes while the session may still look awaiting, with no trail.
+    // Delivered=true answers need no record: the agent got the answer and the
+    // session status tells the rest. The session-side awaiting filter does
+    // NOT apply here — the whole point is keeping the record after the
+    // session moved on or went stale.
+    const reqByRid = new Map();
+    for (const e of S.events){
+      if (e.type !== "clarification_request") continue;
+      const rp = e.payload || {};
+      const rid = rp.requestId || rp.request_id || "";
+      if (rid) reqByRid.set(rid, e);
+    }
+    for (const e of S.events){
+      if (e.type !== "clarification_resolved") continue;
+      const p = e.payload || {};
+      const rid = p.request_id || p.requestId || "";
+      if (!rid || p.delivered !== false || S.clarifications.has(rid)) continue;
+      const req = reqByRid.get(rid);
+      const rp = (req && req.payload) || {};
+      S.clarifications.set(rid, {
+        requestId: rid,
+        sessionId: (req && (rp.sessionId || req.session_id)) || e.session_id || "",
+        agentKind: rp.agentKind || "", question: rp.question || "", cwd: rp.cwd || "",
+        ts: (req && req.ts) || e.ts,
+        answered: true, delivered: false, answer: p.answer || "",
+        result: t("回答已记录，但未送达：请在原会话窗口跟进该任务"),
       });
     }
     if (S.clarifications.size) S.selectedClarification = [...S.clarifications.keys()][0];

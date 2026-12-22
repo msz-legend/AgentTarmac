@@ -421,4 +421,28 @@ func TestClarificationRehydratesAfterRestart(t *testing.T) {
 	if out["delivered"] != false {
 		t.Fatalf("delivered after restart = %v, want false (no waiter yet)", out["delivered"])
 	}
+	// R10 (PRD v0.5): the resolution marker must persist with delivered=false
+	// AND the answer text, so a reload can rebuild the card as a read-only
+	// "answered but not delivered" record instead of dropping the trail.
+	_, ring := getJSON(t, ts.URL+"/api/events", testToken)
+	var resolved map[string]any
+	for _, raw := range ring["events"].([]any) {
+		e := raw.(map[string]any)
+		if e["type"] == "clarification_resolved" {
+			resolved = e
+		}
+	}
+	if resolved == nil {
+		t.Fatal("clarification_resolved UIEvent missing from /api/events after restart answer")
+	}
+	payload, _ := resolved["payload"].(map[string]any)
+	if payload["requestId"] != reqID {
+		t.Fatalf("resolved payload requestId = %v, want %q", payload["requestId"], reqID)
+	}
+	if payload["delivered"] != false {
+		t.Fatalf("resolved payload delivered = %v, want false", payload["delivered"])
+	}
+	if payload["answer"] != "备份后继续" {
+		t.Fatalf("resolved payload answer = %v, want the recorded answer text", payload["answer"])
+	}
 }

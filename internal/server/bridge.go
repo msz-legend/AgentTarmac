@@ -968,6 +968,16 @@ func (b *Bridge) ResolveAgentResponse(resp AgentResponse) {
 		// connector return path is registered. No error from the local
 		// broadcast means the frame was sent, not that an agent received it.
 		delivered := b.HasClarificationWaiter(resp.RequestID)
+		// R10 (PRD v0.5): persist the answer text inside the resolution
+		// marker so a page reload can rebuild the card as a read-only
+		// "answered but not delivered" record with its trail intact.
+		answer := ""
+		if resp.Result != nil {
+			var r map[string]string
+			if json.Unmarshal(resp.Result, &r) == nil {
+				answer = r["answer"]
+			}
+		}
 		sessionID := ""
 		if ref, ok := b.ClarificationRef(resp.RequestID); ok {
 			sessionID = ref.sessionID
@@ -981,7 +991,7 @@ func (b *Bridge) ResolveAgentResponse(resp AgentResponse) {
 		})
 		b.recordUIEvent(UIEvent{Type: "clarification_resolved", SessionID: sessionID,
 			Agent:   agentRef(resp.AgentKind),
-			Payload: map[string]any{"requestId": resp.RequestID, "delivered": delivered}})
+			Payload: map[string]any{"requestId": resp.RequestID, "delivered": delivered, "answer": answer}})
 	}
 }
 

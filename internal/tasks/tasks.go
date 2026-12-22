@@ -268,8 +268,9 @@ const maxPromptLen = 16 * 1024
 // as-is instead of being duplicated.
 func (q *Queue) Enqueue(ctx context.Context, agentKind, cwd, prompt string) (*acpclient.Task, error) {
 	if agentKind != acpclient.AgentKindClaudeCode && agentKind != acpclient.AgentKindCodex &&
-		agentKind != acpclient.AgentKindOpenCode && agentKind != acpclient.AgentKindHermes {
-		return nil, fmt.Errorf("tasks: agent kind %q is not drivable (v1: claude_code | codex | opencode | hermes)", agentKind)
+		agentKind != acpclient.AgentKindOpenCode && agentKind != acpclient.AgentKindHermes &&
+		agentKind != acpclient.AgentKindKiloCode && agentKind != acpclient.AgentKindDeepSeekHarness {
+		return nil, fmt.Errorf("tasks: agent kind %q is not drivable (v1: claude_code | codex | opencode | hermes | kilo_code | deepseek_harness)", agentKind)
 	}
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(prompt) == "" {
 		return nil, fmt.Errorf("tasks: cwd and prompt are required")
@@ -589,6 +590,9 @@ func (q *Queue) emit(t *acpclient.Task, action string) {
 //	codex       → codex-acp          (wraps the Codex App Server)
 //	opencode    → opencode           (its `acp` subcommand is the server)
 //	hermes      → hermes-acp
+//
+//	kilo_code        → kilo         (`kilo acp`, official @kilocode/cli)
+//	deepseek_harness → dsh          (`dsh acp`, official @deepseek-ai/dsh)
 func resolveAgentBinary(kind string) (string, error) {
 	var name string
 	switch kind {
@@ -600,6 +604,10 @@ func resolveAgentBinary(kind string) (string, error) {
 		name = "opencode"
 	case acpclient.AgentKindHermes:
 		name = "hermes-acp"
+	case acpclient.AgentKindKiloCode:
+		name = "kilo"
+	case acpclient.AgentKindDeepSeekHarness:
+		name = "dsh"
 	default:
 		return "", fmt.Errorf("tasks: unknown agent kind %q", kind)
 	}
@@ -635,6 +643,8 @@ func adapterEnv() []string {
 //	             sandboxed approval policy emits session/request_permission
 //	opencode:    `opencode acp`
 //	hermes:      `hermes-acp`
+//	kilo_code:   `kilo acp`
+//	deepseek_harness: `dsh acp`
 func (q *Queue) spawnCommand(ctx context.Context, t *acpclient.Task, sessionID string) (*exec.Cmd, error) {
 	if q.spawner != nil {
 		return q.spawner(ctx, t, sessionID)
@@ -644,8 +654,9 @@ func (q *Queue) spawnCommand(ctx context.Context, t *acpclient.Task, sessionID s
 		return nil, err
 	}
 	var args []string
-	if t.AgentKind == acpclient.AgentKindOpenCode {
-		// Bare `opencode` launches the TUI; its ACP server is the `acp`
+	switch t.AgentKind {
+	case acpclient.AgentKindOpenCode, acpclient.AgentKindKiloCode, acpclient.AgentKindDeepSeekHarness:
+		// Bare CLI launches the TUI; the ACP server is the `acp`
 		// subcommand (same argv the attached connector uses).
 		args = []string{"acp"}
 	}

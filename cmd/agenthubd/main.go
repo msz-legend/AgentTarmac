@@ -218,7 +218,12 @@ func main() {
 		logger.Fatalf("create codex adapter: %v", err)
 	}
 	register(acpclient.AgentKindCodex, codexAdapter)
-	for _, kind := range []string{acpclient.AgentKindOpenCode, acpclient.AgentKindHermes} {
+	for _, kind := range []string{
+		acpclient.AgentKindOpenCode,
+		acpclient.AgentKindHermes,
+		acpclient.AgentKindKiloCode,
+		acpclient.AgentKindDeepSeekHarness,
+	} {
 		a, err := acpclient.NewBaseAdapter(kind, store, srv)
 		if err != nil {
 			logger.Fatalf("create %s adapter: %v", kind, err)

@@ -17,6 +17,14 @@ const AgentKindOpenCode = "opencode"
 // timeout — approvals.timeout default 300s).
 const AgentKindHermes = "hermes"
 
+// AgentKindKiloCode is the bridge registry key for Kilo Code sessions
+// (`kilo acp`, built into the vendor's official @kilocode/cli).
+const AgentKindKiloCode = "kilo_code"
+
+// AgentKindDeepSeekHarness is the bridge registry key for DeepSeek Harness
+// sessions (`dsh acp`, built into the vendor's official @deepseek-ai/dsh).
+const AgentKindDeepSeekHarness = "deepseek_harness"
+
 // Session origin values (PRD F7/D14): attached = the agent process lives
 // outside the Hub (connector/user CLI); managed = Hub-spawned (task queue).
 const (

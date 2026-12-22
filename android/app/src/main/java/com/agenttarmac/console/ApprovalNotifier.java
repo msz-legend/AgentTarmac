@@ -76,6 +76,7 @@ final class ApprovalNotifier {
                 .setAutoCancel(true)
                 .setContentIntent(pi);
         nm().notify(requestId.hashCode(), b.build());
+        android.util.Log.d("AgentHub", "notification posted id=" + requestId.hashCode() + " title=" + title);
     }
 
     void cancel(String requestId) {

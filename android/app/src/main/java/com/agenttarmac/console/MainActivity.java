@@ -170,6 +170,19 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // R6-F2: background sockets are silently dropped by vendor battery
+        // managers; a half-open TCP never fires the page's onclose, so the
+        // page would sit on a dead WS until a manual reload. On every
+        // foreground return, force a reconnect + full state refresh.
+        if (web != null) {
+            web.evaluateJavascript(
+                    "try{window.__agenthubWake&&__agenthubWake()}catch(e){}", null);
+        }
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -352,12 +365,18 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
     @Override
     public void notifyApproval(String payloadJson) {
-        handler.post(() -> notifier.post(payloadJson));
+        handler.post(() -> {
+            android.util.Log.d("AgentHub", "notifyApproval called, json=" + payloadJson);
+            notifier.post(payloadJson);
+        });
     }
 
     @Override
     public void cancelApproval(String requestId) {
-        handler.post(() -> notifier.cancel(requestId));
+        handler.post(() -> {
+            android.util.Log.d("AgentHub", "cancelApproval called, id=" + requestId);
+            notifier.cancel(requestId);
+        });
     }
 
     @Override

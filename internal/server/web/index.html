@@ -1557,6 +1557,19 @@ function dropConsoleSocket(){
 }
 // WS reconnect (R6-F1): a daemon restart must not strand a loaded console.
 let wsReconnectScheduled = false;
+// __agenthubWake (R6-F2): vendor battery managers (ColorOS et al.) silently
+// drop a backgrounded WebView's TCP connection, so onclose never fires and
+// the page sits on a half-open socket until the user backgrounds/foregrounds
+// again. MainActivity.onResume() calls this: kill the dead socket, reconnect
+// with lastSeq replay, and pull full state so nothing is missed.
+window.__agenthubWake = function(){
+  try { dropConsoleSocket(); } catch(e){}
+  S.wsReconnectPending = S.wsEverConnected;
+  connect();
+  try {
+    refreshApprovals(); refreshSessions(); refreshTasks(); loadEventHistory(true);
+  } catch(e){}
+};
 function connect(){
   if (!TOKEN) return;
   const url = BASE ? ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + BASE + "/ws") : (BOOT.addr || ("ws://" + location.host + "/ws"));
@@ -1667,11 +1680,16 @@ function onEvent(e, replay){
         // Desktop browsers without the bridge just get the in-app toast.
         try {
           const br = window.AgentHubBridge;
-          if (br && br.notifyApproval) br.notifyApproval(JSON.stringify({
-            requestId: p.request_id, tool: p.tool || "", risk: p.risk || "",
-            command: p.command || "", reason: p.reason || "",
-          }));
-        } catch(err){ /* bridge hiccups must never break the queue */ }
+          if (!br) console.log("AgentHub: no bridge, skipping notify");
+          else if (!br.notifyApproval) console.log("AgentHub: bridge lacks notifyApproval");
+          else {
+            console.log("AgentHub: calling notifyApproval for " + p.request_id);
+            br.notifyApproval(JSON.stringify({
+              requestId: p.request_id, tool: p.tool || "", risk: p.risk || "",
+              command: p.command || "", reason: p.reason || "",
+            }));
+          }
+        } catch(err){ console.log("AgentHub: notifyApproval failed: " + err); /* bridge hiccups must never break the queue */ }
       }
     }
   } else if (e.type === "permission_resolved"){

@@ -96,6 +96,10 @@ WSStreamMsg = { id:string, kind:"ws_open"|"ws_frame"|"ws_close",
 | WS 隧道帧错误/断流 | 该 streamID 失效 | relay 发 `ws_close`，浏览器侧重连；单条失败不影响 HTTP |
 | hub 完全离线 | relay 502 `hub offline` | 手机显示「控制台未连接（daemon 未启动或未拨入 relay）」+ 重试；不误判为绑定失效 |
 
+### 4.1 已知限制（真机验证确认，非缺陷）
+
+- **双 daemon 同 data 目录互踢**：两个 daemon 进程指向同一 data 目录、用同一 hubID 先后拨入 relay 时，relay 按同 ID 替换连接，后者顶掉前者，两者周期性重拨形成连接震荡（V3 真机复现）。标准部署单 daemon 单 data 目录不受影响；多实例需各自 data 目录（hubID 随 `identity.json` 天然不同）。
+
 ## 5. Blast radius / rollout
 
 - **爆炸半径**：L。涉及 auth 新端点、relay 线协议扩展、daemon 两个新持久化文件、Android 扫码/密钥库。缓解：全部**增量**——新端点/新帧类型/新文件，旧 relay 与旧 daemon 的 HTTP 转发路径不变；`identity.json` 不存在时首次生成，不破坏已有库。
@@ -132,3 +136,13 @@ WSStreamMsg = { id:string, kind:"ws_open"|"ws_frame"|"ws_close",
   - 切片4 Web（`internal/server/web/index.html`）：`BASE` 从 `location.pathname` 提取 `/{hubID}` 前缀，所有 HTTP（api/login/refresh/download）+ WS（console+terminal）请求加前缀（修复 relay 下绝对路径丢 hubID → 502 的设计缺口）；boot 无 token 且有 bridge secret → 自动 `POST /api/auth/pair`；401 自动重 pair 并重试原请求一次（单飞 `pairPromise` + `allowPairRetry`）；rebound → `#pairState` 显示「已在其他设备重新绑定，请重新扫码」+ `clearSecret()` + 延迟 1800ms `requestRescan()`（保证 V6 截图可见）；桌面无 bridge 时行为不变。
   - 集成修复：`androidx.drawerlayout` 锁 1.1.1（1.0.0 离线缓存仅 POM 无 AAR）；`android.suppressUnsupportedCompileSdk=35`。
   - 验证：`go test ./...` 全绿；`gradle :app:assembleDebug --offline` BUILD SUCCESSFUL；内联 JS `node --check` OK；`git diff --check` 干净。
+- Build 切片5（`64bb384`+`a83a3b2`）：真机首连暴露缺陷修复——AndroidManifest theme 改 `Theme.AgentHub`（AppCompat 崩溃）；`PairingStore` 关随机加密 + `KEY_ALIAS` v2（Keystore 迁移须重扫）；`index.html` vendor 资源绝对路径改相对（relay `/{hubID}/` 下 MIME `text/plain` 被拒）；console CSP `img-src` 加 `data:`；relay `handleForward` 对无尾斜杠 `/{hubID}` 301（原 `parts[1]` 越界 panic）；`r.Context().Done()` 分支补 `delete(s.wait, req.ID)`（channel 泄漏）。
+- 真机验证回填（Honor YXDBB20902201027 + OPPO，relay 本地 `127.0.0.1:18888` insecure，adb reverse）：
+  - **V1 通过**（双机）：注入 QR → 无输码自动 pair → 态势页 4 Agent 类型。
+  - **V2 通过**（双机）：杀 app 重启无 QR → token 持久化 → 直接恢复控制台。
+  - **V3 关闭（环境限制，见 4.1）**：双 daemon 同 data 目录互踢为测试环境构造；标准单 daemon 场景正常。
+  - **V4 通过**：`/acp/frame` 注入 `session/request_permission`（app 在后台期间）→ 顶栏/态势卡/放行台红点实时「待放行 1」，roster 出现会话（证据 `v4-final-b.png`）。此前失败的根因是 relay WS 隧道丢 `RawQuery`（query-token 到不了 daemon → 401），`bc45327` 已修（`reqMsg.Query` 透传 + `serveWS` 拼 `?req.Query`，`relay_ws_test.go` 覆盖）。
+  - **V5 通过**：停 relay → 自动降级直连 → 自动 pair 成功。
+  - **V6 通过**（`54d31e5`）：坏 secret → 弹层仅一行「自动配对失败： invalid pairing secret」（此前 `showPairNotice` 委托 `showAuth` 导致 `#authError`+`#pairState` 同消息两行）；好 secret → 直入态势页。
+  - **V7（会话持久化）通过**（`0f1c21e`）：consoleSession 落盘 `<data>/console-sessions.json`（仅 token SHA-256，tmp+rename 原子写 0600）——daemon 重启后手机凭持久化会话直接恢复，未发生 re-pair（会话数不变）；坏文件降级空启动、过期条目不复活（单测 3 条 + `go test ./...` 全绿）。
+- 收敛清理：测试进程（relay/daemon）与残留（`data-verify/`、`data-conv/`、注入 JSON、临时日志、`.ah-token`）已删除；保留 4 张验收截图（`v4-final-b.png`、`v6-retest-b.png`、`v6-retest-c.png`、`v7-restart-b.png`）。

@@ -1267,7 +1267,10 @@ function pairFailureMessage(code, raw){
   return "自动配对失败：" + (raw || code || "未知错误");
 }
 function showPairNotice(message, retry){
-  showAuth(message);
+  // Write ONLY #pairState. Delegating to showAuth() duplicated the message:
+  // showAuth fills #authError and this function then filled #pairState with
+  // the same string — two visible lines (V6 real-device finding). #authError
+  // stays reserved for the bootstrap-login form.
   const state = $("#pairState");
   if (state) state.textContent = message;
   const row = $("#pairRetryRow");

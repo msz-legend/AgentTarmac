@@ -2,12 +2,14 @@ package com.agenttarmac.console;
 
 import android.webkit.JavascriptInterface;
 
-/** Web 切片依赖的固定契约；对象名 "AgentHubBridge" 与四个方法签名不可改。 */
+/** Web 切片依赖的固定契约；对象名 "AgentHubBridge" 与既有方法签名不可改。 */
 public final class AgentHubBridge {
 
     interface Callbacks {
         void clearSecret();
         void requestRescan();
+        void notifyApproval(String payloadJson);
+        void cancelApproval(String requestId);
     }
 
     private final PairingStore store;
@@ -41,5 +43,17 @@ public final class AgentHubBridge {
     @JavascriptInterface
     public void requestRescan() {
         callbacks.requestRescan();
+    }
+
+    /** 弹出「待放行」系统通知（payload: {requestId, tool, risk, command, reason}）。 */
+    @JavascriptInterface
+    public void notifyApproval(String payloadJson) {
+        callbacks.notifyApproval(payloadJson == null ? "" : payloadJson);
+    }
+
+    /** 权限决策落地后撤销对应通知。 */
+    @JavascriptInterface
+    public void cancelApproval(String requestId) {
+        callbacks.cancelApproval(requestId == null ? "" : requestId);
     }
 }

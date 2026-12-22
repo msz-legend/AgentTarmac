@@ -38,6 +38,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
     private static final String EXTRA_PAIRING_JSON = "pairing_json";
     private static final String EXTRA_BOOTSTRAP_CODE = "bootstrap_code";
+    private static final String EXTRA_OPEN_DESK = "open_desk";
     private static final long LOAD_TIMEOUT_MS = 8000L;
 
     private WebView web;
@@ -50,6 +51,9 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     private AlertDialog currentDialog;
     private boolean enteringEntry;
     private boolean tryingDirect;
+    private ApprovalNotifier notifier;
+    private boolean openDeskOnLoad;
+    private ActivityResultLauncher<String> notifyPermissionLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,6 +81,12 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                         showError("需要相机权限才能扫码；可用 adb 注入 QR JSON", true);
                     }
                 });
+        notifyPermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(), granted -> {
+                    // Denied: the in-app badges still work; popups stay silent.
+                });
+        notifier = new ApprovalNotifier(this);
+        ApprovalNotifier.ensureChannel(this);
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#1c1714"));
@@ -92,6 +102,11 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             @Override
             public void onPageFinished(WebView view, String url) {
                 cancelLoadTimeout();
+                if (openDeskOnLoad) {
+                    openDeskOnLoad = false;
+                    view.evaluateJavascript(
+                            "try{setView('desk')}catch(e){}", null);
+                }
             }
 
             @Override
@@ -118,6 +133,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
+            consumeOpenDesk(getIntent());
             return;
         }
         Intent intent = getIntent();
@@ -144,10 +160,39 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                 requestScan();
             } else {
                 pairing = saved;
+                maybeRequestNotifyPermission();
                 loadEntry();
             }
+            consumeOpenDesk(getIntent());
         } catch (PairingStore.StoreException e) {
             showError(e.getMessage(), true);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        consumeOpenDesk(intent);
+    }
+
+    /** Notification tap lands here: bring the desk view forward once loaded. */
+    private void consumeOpenDesk(Intent intent) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_DESK, false)) {
+            intent.removeExtra(EXTRA_OPEN_DESK);
+            openDeskOnLoad = true;
+            if (web != null && web.getProgress() >= 100) {
+                openDeskOnLoad = false;
+                web.evaluateJavascript("try{setView('desk')}catch(e){}", null);
+            }
+        }
+    }
+
+    private void maybeRequestNotifyPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
         }
     }
 
@@ -303,6 +348,16 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     @Override
     public void requestRescan() {
         handler.post(this::requestScan);
+    }
+
+    @Override
+    public void notifyApproval(String payloadJson) {
+        handler.post(() -> notifier.post(payloadJson));
+    }
+
+    @Override
+    public void cancelApproval(String requestId) {
+        handler.post(() -> notifier.cancel(requestId));
     }
 
     @Override

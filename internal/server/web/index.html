@@ -1661,11 +1661,26 @@ function onEvent(e, replay){
     if (!(replay && S.resolvedIds.has(p.request_id))){
       S.pending.set(p.request_id, Object.assign({}, p, {agent: e.agent, session_id: e.session_id, ts: e.ts}));
       if (!S.selected) S.selected = p.request_id;
-      if (!replay) toast(t("待放行") + ": " + (p.tool || ""));
+      if (!replay){
+        toast(t("待放行") + ": " + (p.tool || ""));
+        // Android thin client: heads-up system notification (clarify pull).
+        // Desktop browsers without the bridge just get the in-app toast.
+        try {
+          const br = window.AgentHubBridge;
+          if (br && br.notifyApproval) br.notifyApproval(JSON.stringify({
+            requestId: p.request_id, tool: p.tool || "", risk: p.risk || "",
+            command: p.command || "", reason: p.reason || "",
+          }));
+        } catch(err){ /* bridge hiccups must never break the queue */ }
+      }
     }
   } else if (e.type === "permission_resolved"){
     const p = e.payload || {};
     S.resolvedIds.add(p.request_id);
+    try {
+      const br = window.AgentHubBridge;
+      if (br && br.cancelApproval) br.cancelApproval(p.request_id);
+    } catch(err){ /* same: notification cleanup is best-effort */ }
     S.confirmArm.delete(p.request_id);
     if (S.pending.delete(p.request_id) && S.selected === p.request_id){
       S.selected = [...S.pending.keys()][0] || null;

@@ -48,7 +48,7 @@
 | 17 | agents 实例标识真实化 | P1 | 完成 | bridge.InstanceID（SetPairingStore 注入 hubID）+ agentRef/tool_result/task//api/agents/BOOT/JS INSTANCE 全链路替换硬编码 "hub"；TestInstanceIdentityIsHubID |
 | 18 | 错误信息带上下文/hint | P1 | 进行中 | 401 带 code+hint（writeErrorH）；控制台本地化展示待 S5 |
 | 19 | rebind 幂等保护 | P2 | 完成 | 路由包 idempotent()；TestRebindIdempotent |
-| 20 | 控制台紧凑模式 | P2 | 待办 | — |
+| 20 | 控制台紧凑模式 | P2 | 完成 | 顶栏 ⇕/⇵ 按钮切换 html[data-density=compact]（CSS 覆盖顶栏/侧栏/卡片/行密度）+ localStorage 持久化 + 重启还原；node 桩测试验证默认/切换/持久化/还原（本环境无浏览器工具，未做真实点击） |
 | 21 | 配对/relay 自动化 E2E | P0 | 待办 | — |
 | 22 | TEST_PLAN 自动化标注 | P1 | 待办 | — |
 | 23 | 无真机可测的 fake 设备 | P1 | 待办 | — |

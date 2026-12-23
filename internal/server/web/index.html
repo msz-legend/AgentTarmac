@@ -368,6 +368,22 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
   .row .grow{flex:1 1 100%}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+/* #20 compact density: html[data-density] tightens chrome, cards and rows. */
+html[data-density="compact"]{ --top:44px; --bottom:28px; --rail:54px; }
+html[data-density="compact"] body{font-size:13px}
+html[data-density="compact"] .topbar{gap:10px;padding:0 12px}
+html[data-density="compact"] .stat{padding:2px 8px;font-size:12px;gap:5px}
+html[data-density="compact"] .navbtn{width:46px;min-height:40px;font-size:10px;gap:2px}
+html[data-density="compact"] .rail{padding:6px 0;gap:2px}
+html[data-density="compact"] .view-head{margin-bottom:10px}
+html[data-density="compact"] h1{font-size:16px}
+html[data-density="compact"] .sub{font-size:12px}
+html[data-density="compact"] .board-grid{gap:8px;margin-bottom:12px}
+html[data-density="compact"] .tile{padding:9px 11px;gap:3px}
+html[data-density="compact"] .tile .v{font-size:22px}
+html[data-density="compact"] .panel{margin-bottom:8px}
+html[data-density="compact"] .panel-head{padding:7px 12px}
+html[data-density="compact"] .row{padding:5px 12px;font-size:12.5px;gap:8px}
 </style>
 </head>
 <body>
@@ -385,6 +401,7 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
       <div class="stat"><span data-i18n="stat.sessions">会话</span> <b id="stSessions">0</b></div>
     </div>
     <div class="top-actions">
+      <button class="iconbtn" id="densityBtn" title="紧凑布局" aria-pressed="false">⇕</button>
       <button class="iconbtn langbtn" id="langBtn" title="语言 / Language / 言語">中</button>
     </div>
   </header>
@@ -1253,6 +1270,8 @@ DICT.en["已重新派发任务"] = "Task re-dispatched in the same workspace";
 DICT.ja["已重新派发任务"] = "同じワークスペースでタスクを再投入しました";
 for (const r of ROWS){ DICT.en[r[0]]=r[1]; DICT.ja[r[0]]=r[2]; }
 for (const k in KV.en){ DICT.en[k]=KV.en[k]; DICT.ja[k]=KV.ja[k]; }
+DICT.en["紧凑布局"]="Compact layout"; DICT.en["舒适布局"]="Comfortable layout";
+DICT.ja["紧凑布局"]="コンパクト表示"; DICT.ja["舒适布局"]="ゆったり表示";
 const ZH_TITLE = "AgentTramac · 放行台";
 const LANGS = ["zh-CN","en","ja"];
 let lang = "zh-CN";
@@ -3448,6 +3467,26 @@ $("#langBtn").addEventListener("click", () => {
   setLang(LANGS[(i+1)%LANGS.length]);
 });
 $$("[data-lang-set]").forEach(b => b.addEventListener("click", () => setLang(b.dataset.langSet)));
+
+/* #20 compact density: persisted; the html attribute drives all CSS overrides. */
+const DENSITY_LSK = "tarmac.density";
+function applyDensity(mode){
+  const compact = mode === "compact";
+  document.documentElement.dataset.density = compact ? "compact" : "comfortable";
+  const b = $("#densityBtn");
+  if (b){
+    b.setAttribute("aria-pressed", String(compact));
+    b.textContent = compact ? "⇕" : "⇵";
+    b.title = compact ? t("舒适布局") : t("紧凑布局");
+  }
+  try { localStorage.setItem(DENSITY_LSK, compact ? "compact" : "comfortable"); } catch(e){}
+}
+let density = "comfortable";
+try { if (localStorage.getItem(DENSITY_LSK) === "compact") density = "compact"; } catch(e){}
+applyDensity(density);
+$("#densityBtn").addEventListener("click", () => {
+  applyDensity(document.documentElement.dataset.density === "compact" ? "comfortable" : "compact");
+});
 
 $("#queue").addEventListener("click", e => {
   const d = e.target.closest("[data-dec]");

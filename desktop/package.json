@@ -1,13 +1,14 @@
 {
   "name": "agenttarmac-desktop",
   "productName": "AgentTarmac",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "description": "AgentTarmac 桌面客户端（决策 D）：Electron 壳，托管本地 daemon 与统一任务看板",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "dist": "electron-builder --win --x64",
     "dist:portable": "electron-builder --win portable --x64",
     "pack": "electron-builder --dir --win --x64"
@@ -20,7 +21,15 @@
     "appId": "com.agenttarmac.desktop",
     "productName": "AgentTarmac",
     "artifactName": "AgentTarmac-Setup-${version}.${ext}",
-    "files": ["main.js", "preload.js", "package.json"],
+    "files": [
+      "main.js",
+      "preload.js",
+      "connection.js",
+      "connect-preload.js",
+      "connect.html",
+      "connect.js",
+      "package.json"
+    ],
     "extraResources": [
       {
         "from": "../bin/agenthubd.exe",

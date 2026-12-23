@@ -33,9 +33,10 @@ type identityRecord struct {
 }
 
 type pairingRecord struct {
-	Hash       string `json:"hash"`
-	CreatedAt  string `json:"createdAt"`
-	BoundLabel string `json:"boundLabel,omitempty"`
+	Hash            string `json:"hash"`
+	CreatedAt       string `json:"createdAt"`
+	BoundLabel      string `json:"boundLabel,omitempty"`
+	LastRotatedHash string `json:"lastRotatedHash,omitempty"`
 }
 
 func randomHex(n int) (string, error) {
@@ -86,7 +87,16 @@ func rotatePairingSecret(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rec := pairingRecord{Hash: hashToken(secret), CreatedAt: time.Now().UTC().Format(time.RFC3339)}
+	// Persist the rotated-away hash so a restart keeps serving code="rebound"
+	// to already-paired phones (in-memory lastRotatedHash alone dies with the
+	// process — V4: post-rebind restart degraded the hint to
+	// invalid_pairing_secret and the phone retried silently forever).
+	oldHash := readPairingHash(dir)
+	rec := pairingRecord{
+		Hash:            hashToken(secret),
+		CreatedAt:       time.Now().UTC().Format(time.RFC3339),
+		LastRotatedHash: oldHash,
+	}
 	raw, _ := json.Marshal(rec)
 	if err := os.WriteFile(filepath.Join(dir, pairingFile), raw, 0o600); err != nil {
 		return "", err
@@ -135,6 +145,10 @@ func (s *Server) SetPairingStore(dir string) {
 			s.pairingSecret, _ = rotatePairingSecret(dir)
 		}
 		// else: restart with only hash on disk — plaintext intentionally gone.
+		// Restore the rotated-away hash so rebound detection survives restarts.
+		if rec.LastRotatedHash != "" {
+			s.lastRotatedHash = rec.LastRotatedHash
+		}
 	}
 	// Phone/browser sessions survive restarts: reload what is still valid.
 	s.authMu.Lock()
@@ -178,8 +192,18 @@ func (s *Server) handlePairingQR(w http.ResponseWriter, r *http.Request) {
 	}
 	secret := s.pairingSecret
 	if secret == "" {
+		// Restart case: only the hash survived, the old plaintext is gone, so
+		// minting a fresh secret is the only way to keep the QR actionable.
+		// That rotation invalidates already-paired phones — record the old
+		// hash as a rebind so their reconnecting pair attempts get
+		// code="rebound" (→「请重新扫码」) instead of a silent
+		// invalid_pairing_secret retry loop.
+		oldHash := readPairingHash(s.pairingDir)
 		secret, _ = rotatePairingSecret(s.pairingDir)
+		s.authMu.Lock()
+		s.lastRotatedHash = oldHash
 		s.pairingSecret = secret
+		s.authMu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, s.pairingPayload(secret))
 }

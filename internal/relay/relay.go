@@ -45,6 +45,19 @@ type Server struct {
 type hubConn struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
+	// streams holds a close-signal channel per active browser WS tunnel
+	// (wsID → hubDead). When this hub connection dies — disconnect or
+	// same-hubID replacement — every channel is closed so the corresponding
+	// handleWSForward sends a WS close to the browser instead of leaving the
+	// phone with a half-open socket whose tunnel will never carry another
+	// frame (V3 finding: client guard saw OPEN and never reconnected).
+	// Guarded by Server.mu.
+	streams map[string]chan struct{}
+	// dead is set when the hub connection has ended and its streams were
+	// drained. A handleWSForward racing in after the drain must see this and
+	// bail instead of registering a hubDead channel nobody will ever close.
+	// Guarded by Server.mu.
+	dead bool
 }
 
 type reqMsg struct {
@@ -133,7 +146,8 @@ func (s *Server) handleHubConnect(w http.ResponseWriter, r *http.Request) {
 	if old := s.hubs[hubID]; old != nil {
 		_ = old.conn.Close()
 	}
-	s.hubs[hubID] = &hubConn{conn: conn}
+	hc := &hubConn{conn: conn, streams: map[string]chan struct{}{}}
+	s.hubs[hubID] = hc
 	s.mu.Unlock()
 
 	stop := make(chan struct{})
@@ -154,8 +168,17 @@ func (s *Server) handleHubConnect(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		close(stop)
 		s.mu.Lock()
-		if s.hubs[hubID] != nil && s.hubs[hubID].conn == conn {
+		if s.hubs[hubID] == hc {
 			delete(s.hubs, hubID)
+		}
+		// Hub is gone: tear down every browser WS tunnel bound to THIS
+		// connection. A replacement hub (same hubID) gets fresh tunnels when
+		// clients reconnect; leaving the old ones open strands the browser on
+		// a socket that can never deliver frames again.
+		hc.dead = true
+		for id, dead := range hc.streams {
+			close(dead)
+			delete(hc.streams, id)
 		}
 		s.mu.Unlock()
 		_ = conn.Close()
@@ -303,14 +326,34 @@ func (s *Server) handleWSForward(w http.ResponseWriter, r *http.Request, hub *hu
 	defer browser.Close()
 
 	s.mu.Lock()
+	if hub.dead {
+		// Hub died between routing and setup; nothing will ever answer this
+		// tunnel. Close immediately so the client reconnects against the
+		// (possibly replaced) hub.
+		s.mu.Unlock()
+		_ = browser.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, "hub offline"))
+		return
+	}
 	s.seq++
 	wsID := "ws-" + strconv.FormatInt(s.seq, 10)
 	ch := make(chan wsEvent, 16)
 	s.wsWait[wsID] = ch
+	// Bind this tunnel to the hub connection it was opened against. If that
+	// hub dies (or is replaced by a same-hubID dial-in), hubDead is closed and
+	// the writer goroutine below tears the browser socket down — without it
+	// the phone keeps a half-open WS whose guard (readyState OPEN) blocks
+	// reconnect forever (V3 cross-instance switch finding).
+	hubDead := make(chan struct{})
+	if hub.streams != nil {
+		hub.streams[wsID] = hubDead
+	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		delete(s.wsWait, wsID)
+		if hub.streams != nil {
+			delete(hub.streams, wsID)
+		}
 		s.mu.Unlock()
 		closeReq, _ := json.Marshal(reqMsg{ID: wsID, Method: "WS_CLOSE"})
 		hub.mu.Lock()
@@ -347,6 +390,11 @@ func (s *Server) handleWSForward(w http.ResponseWriter, r *http.Request, hub *hu
 					_ = browser.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 					return
 				}
+			case <-hubDead:
+				// Hub connection gone: close the browser side so the client's
+				// onclose fires and it can reconnect (onto the replacement hub).
+				_ = browser.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, "hub disconnected"))
+				return
 			case <-done:
 				return
 			}

@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -220,5 +221,107 @@ func TestForwardCarriesQuery(t *testing.T) {
 	defer resp.Body.Close()
 	if gotQuery != "limit=7&session=abc" {
 		t.Fatalf("hub saw query %q, want limit=7&session=abc", gotQuery)
+	}
+}
+
+// dialHubAndWait links a Dialer to the relay and blocks until the hub is
+// registered. Shared by the hub-teardown regression tests below.
+func dialHubAndWait(t *testing.T, relaySrv *Server, relayHTTP *httptest.Server, hubID, localAddr string) (*Dialer, context.CancelFunc) {
+	t.Helper()
+	relayWS := "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + "/relay/hub/" + hubID + "?token=test-token"
+	ctx, cancel := context.WithCancel(context.Background())
+	dialer := &Dialer{
+		RelayURL:  relayWS,
+		LocalAddr: localAddr,
+		Handler:   http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }),
+	}
+	go func() { _ = dialer.Run(ctx) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		relaySrv.mu.RLock()
+		linked := relaySrv.hubs[hubID] != nil
+		relaySrv.mu.RUnlock()
+		if linked {
+			return dialer, cancel
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("hub link never registered")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestBrowserWSClosedWhenHubDies covers the V3 cross-instance finding: when
+// the hub connection ends, every browser WS tunnel bound to it must be
+// closed. Before the fix the relay left the phone on a half-open socket —
+// frames could never arrive again, but the client's readyState-OPEN guard
+// blocked reconnect, so the console froze until a cold start.
+func TestBrowserWSClosedWhenHubDies(t *testing.T) {
+	hub := echoHub(t)
+	defer hub.Close()
+
+	relaySrv := New("test-token", nil)
+	relayHTTP := httptest.NewServer(relaySrv.Handler())
+	defer relayHTTP.Close()
+
+	_, cancel := dialHubAndWait(t, relaySrv, relayHTTP, "stable-hub-die", strings.TrimPrefix(hub.URL, "http://"))
+
+	phoneWS := "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + "/stable-hub-die/ws?token=phone-token"
+	conn, _, err := websocket.DefaultDialer.Dial(phoneWS, nil)
+	if err != nil {
+		t.Fatalf("phone dial = %v", err)
+	}
+	defer conn.Close()
+
+	// Kill the hub link; the tunnel must tear down promptly.
+	cancel()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("phone read succeeded after hub death, want close")
+	} else if !websocket.IsCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure, websocket.CloseAbnormalClosure) && !strings.Contains(err.Error(), "close") {
+		// Any close-shaped error is acceptable; a timeout is not.
+		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+			t.Fatalf("phone socket stayed open after hub death: %v", err)
+		}
+	}
+}
+
+// TestBrowserWSClosedOnHubReplacement covers the exact V3 switch: a second
+// daemon dials in with the SAME hubID, the relay replaces the hub
+// connection, and the phone's existing tunnel (bound to the old connection)
+// must close so the client reconnects onto the new hub.
+func TestBrowserWSClosedOnHubReplacement(t *testing.T) {
+	hub := echoHub(t)
+	defer hub.Close()
+
+	relaySrv := New("test-token", nil)
+	relayHTTP := httptest.NewServer(relaySrv.Handler())
+	defer relayHTTP.Close()
+
+	_, cancel1 := dialHubAndWait(t, relaySrv, relayHTTP, "stable-hub-swap", strings.TrimPrefix(hub.URL, "http://"))
+	defer cancel1()
+
+	phoneWS := "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + "/stable-hub-swap/ws?token=phone-token"
+	conn, _, err := websocket.DefaultDialer.Dial(phoneWS, nil)
+	if err != nil {
+		t.Fatalf("phone dial = %v", err)
+	}
+	defer conn.Close()
+
+	// Second hub dials in raw (no Dialer reconnect loop) with the same hubID.
+	relayWS2 := "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + "/relay/hub/stable-hub-swap?token=test-token"
+	hub2, _, err := websocket.DefaultDialer.Dial(relayWS2, nil)
+	if err != nil {
+		t.Fatalf("hub2 dial = %v", err)
+	}
+	defer hub2.Close()
+	go func() { for { if _, _, err := hub2.ReadMessage(); err != nil { return } } }()
+
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("phone read succeeded after hub replacement, want close")
+	} else if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+		t.Fatalf("phone socket stayed open after hub replacement: %v", err)
 	}
 }

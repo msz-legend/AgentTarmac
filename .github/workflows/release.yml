@@ -22,9 +22,14 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          go build -trimpath -ldflags "-s -w" -o agenthubd.exe ./cmd/agenthubd
-          go build -trimpath -ldflags "-s -w" -o agenthub-connect.exe ./cmd/agenthub-connect
-          go build -trimpath -ldflags "-s -w" -o agenthub-relay.exe ./cmd/agenthub-relay
+          $ver = "${{ github.ref_name }}"
+          $commit = "${{ github.sha }}"
+          $built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          $pkg = "github.com/agenttarmac/agenttarmac/internal/buildinfo"
+          $ld = "-s -w -X $pkg.Version=$ver -X $pkg.Commit=$commit -X $pkg.BuildTime=$built"
+          go build -trimpath -ldflags $ld -o agenthubd.exe ./cmd/agenthubd
+          go build -trimpath -ldflags $ld -o agenthub-connect.exe ./cmd/agenthub-connect
+          go build -trimpath -ldflags $ld -o agenthub-relay.exe ./cmd/agenthub-relay
 
       - name: Smoke check
         run: |

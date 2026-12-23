@@ -292,6 +292,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	s.persistConsoleSessionsLocked()
 	s.authMu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
+	setConsoleCookie(w, r, token, now.Add(ConsoleSessionTTL))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":     token,
 		"expiresAt": now.Add(ConsoleSessionTTL).UTC().Format(time.RFC3339),

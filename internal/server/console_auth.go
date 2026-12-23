@@ -26,6 +26,37 @@ var ConsoleSessionTTL = 8 * time.Hour
 // (PRD P0-3 acceptance #4: usable for 60s after rotation, 401 after that).
 var consoleRotationGrace = 60 * time.Second
 
+// consoleCookieName carries the console session token as an HttpOnly cookie
+// (vibe-opt #6). It is additive: the console keeps using the Authorization
+// header, but browser WS handshakes and CLI clients (curl -c/-b) can now
+// authenticate without putting the token in a URL. SameSite=Strict blocks
+// cross-site sends, so cookie-authenticated mutating POSTs stay CSRF-safe.
+const consoleCookieName = "agenthub_session"
+
+func setConsoleCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     consoleCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil,
+		Expires:  expires,
+	})
+}
+
+func clearConsoleCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     consoleCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil,
+		MaxAge:   -1,
+	})
+}
+
 // SetConsoleSessionTTL overrides the sliding-window TTL (tests / short-TTL
 // drills). Values below 30s are ignored so production never inherits a
 // degenerate window.
@@ -130,6 +161,22 @@ func (s *Server) SetBootstrapCode(code string) {
 	s.bootstrapHash = hashToken(code)
 }
 
+// SetDevMode makes the bootstrap code reusable instead of one-time (vibe-opt
+// #3). Dev builds print it on every start and automation may sign in more than
+// once; production keeps the burn-after-first-use behaviour.
+func (s *Server) SetDevMode(on bool) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.devMode = on
+}
+
+// DevMode reports whether the bootstrap code is reusable.
+func (s *Server) DevMode() bool {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	return s.devMode
+}
+
 // BootstrapCode returns the active one-time code. It is intentionally exposed
 // only in-process for logging and tests; the console never receives it.
 func (s *Server) BootstrapCode() string {
@@ -209,8 +256,10 @@ func (s *Server) handleConsoleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(s.authThrottles, key)
-	s.bootstrapCode = ""
-	s.bootstrapHash = ""
+	if !s.devMode {
+		s.bootstrapCode = ""
+		s.bootstrapHash = ""
+	}
 	token, err := randomToken(32)
 	if err != nil {
 		s.authMu.Unlock()
@@ -225,6 +274,7 @@ func (s *Server) handleConsoleLogin(w http.ResponseWriter, r *http.Request) {
 	s.persistConsoleSessionsLocked()
 	s.authMu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
+	setConsoleCookie(w, r, token, now.Add(ConsoleSessionTTL))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":     token,
 		"expiresAt": now.Add(ConsoleSessionTTL).UTC().Format(time.RFC3339),
@@ -280,6 +330,7 @@ func (s *Server) handleConsoleRefresh(w http.ResponseWriter, r *http.Request) {
 	s.persistConsoleSessionsLocked()
 	s.authMu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
+	setConsoleCookie(w, r, fresh, now.Add(ConsoleSessionTTL))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":     fresh,
 		"expiresAt": now.Add(ConsoleSessionTTL).UTC().Format(time.RFC3339),
@@ -294,6 +345,7 @@ func (s *Server) handleConsoleLogout(w http.ResponseWriter, r *http.Request) {
 		s.persistConsoleSessionsLocked()
 		s.authMu.Unlock()
 	}
+	clearConsoleCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

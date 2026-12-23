@@ -24,6 +24,7 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
+	"github.com/agenttarmac/agenttarmac/internal/buildinfo"
 	"github.com/agenttarmac/agenttarmac/internal/push"
 	"github.com/agenttarmac/agenttarmac/internal/relay"
 	"github.com/agenttarmac/agenttarmac/internal/runner"
@@ -37,6 +38,8 @@ func main() {
 		data          = flag.String("data", "data", "data directory for the SQLite database and token file")
 		token         = flag.String("token", "", "API bearer token (default: $AGENTHUB_TOKEN or OS keyring)")
 		bootstrapCode = flag.String("bootstrap-code", "", "one-time Web console bootstrap code (default: generated and printed at startup)")
+		devMode       = flag.Bool("dev", false, "development mode: the console bootstrap code stays reusable and is written to <data>/bootstrap-code.txt")
+		sessionTTL    = flag.Duration("session-ttl", 0, "console session idle TTL (default 8h; minimum 30s)")
 		legacyToken   = flag.Bool("legacy-token-file", false, "also write the daemon token to <data>/token for legacy CLI clients")
 		retentionDays = flag.String("retention-days", "90", "session retention in days; 0 = keep forever (PRD D9 default; suggest 90 for a rolling window)")
 		wecomWebhook  = flag.String("wecom-webhook", "", "WeCom group-bot full webhook URL (default: $AGENTHUB_WECOM_WEBHOOK; PRD M2)")
@@ -78,7 +81,21 @@ func main() {
 	if *bootstrapCode != "" {
 		srv.SetBootstrapCode(*bootstrapCode)
 	}
-	logger.Printf("Web console bootstrap code (one-time): %s", srv.BootstrapCode())
+	if *sessionTTL > 0 {
+		server.SetConsoleSessionTTL(*sessionTTL)
+		logger.Printf("console session TTL: %s", server.ConsoleSessionTTL)
+	}
+	if *devMode {
+		srv.SetDevMode(true)
+		codePath := filepath.Join(*data, "bootstrap-code.txt")
+		if err := os.MkdirAll(*data, 0o700); err == nil {
+			_ = os.WriteFile(codePath, []byte(srv.BootstrapCode()+"\n"), 0o600)
+		}
+		logger.Printf("Web console bootstrap code (dev: reusable, also %s): %s", codePath, srv.BootstrapCode())
+	} else {
+		logger.Printf("Web console bootstrap code (one-time): %s", srv.BootstrapCode())
+	}
+	logger.Printf("AgentHub build %s (commit %s, built %s)", buildinfo.Display(), buildinfo.Commit, buildinfo.BuildTime)
 	srv.SetRetention(parseDays(*retentionDays))
 	// Phone thin-client pairing (P1): stable hubID + long-lived pairing secret
 	// persisted in <data>. The relay URL's hub id is normalized to this stable

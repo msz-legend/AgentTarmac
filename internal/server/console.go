@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
+	"github.com/agenttarmac/agenttarmac/internal/buildinfo"
 	"github.com/agenttarmac/agenttarmac/internal/platform"
 	"github.com/agenttarmac/agenttarmac/internal/rules"
 	"github.com/agenttarmac/agenttarmac/internal/pty"
@@ -56,6 +57,10 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"authRequired": true,
 		"sessionTTL":   int(ConsoleSessionTTL.Seconds()),
 		"version":      Version,
+		// Build identity next to the version (vibe-opt #2): the settings page
+		// shows tag + short commit so two builds of one tag are distinguishable.
+		"commit":    buildinfo.ShortCommit(),
+		"buildTime": buildinfo.BuildTime,
 		"addr":         "ws://" + r.Host + "/ws",
 		"startedAt":    processStart.Unix(),
 	})

@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
+	"github.com/agenttarmac/agenttarmac/internal/buildinfo"
 	"github.com/agenttarmac/agenttarmac/internal/platform"
 	"github.com/agenttarmac/agenttarmac/internal/pty"
 	"github.com/agenttarmac/agenttarmac/internal/push"
@@ -45,6 +46,9 @@ type Server struct {
 	// Console auth: bootstrap code is one-time; browser tokens are short-lived.
 	bootstrapCode   string
 	bootstrapHash   string
+	// devMode keeps the bootstrap code reusable (dev builds log it on every
+	// start and a script may log in more than once). Never set in production.
+	devMode         bool
 	consoleSessions map[string]*consoleSession
 	sessionsFile    string // empty when the pairing store (data dir) is unbound
 	authThrottles   map[string]*authThrottle
@@ -361,7 +365,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/refresh", s.auth(s.handleConsoleRefresh))
 	mux.HandleFunc("POST /api/auth/logout", s.auth(s.handleConsoleLogout))
 	mux.HandleFunc("GET /api/pairing/qr", s.auth(s.handlePairingQR))
-	mux.HandleFunc("POST /api/pairing/rebind", s.auth(s.handleRebind))
+	// Rebind rotates the long-lived pairing secret: a retried request must not
+	// rotate twice and silently strand the phone that already scanned the new
+	// QR (vibe-opt #19).
+	mux.HandleFunc("POST /api/pairing/rebind", s.auth(s.idempotent(s.handleRebind)))
 	mux.HandleFunc("POST /acp/frame", s.auth(s.handleFrame))
 	mux.HandleFunc("POST /api/hook/intake", s.auth(s.handleHookIntake))
 	mux.HandleFunc("POST /api/agent-requests", s.auth(s.handleAgentRequest))
@@ -445,6 +452,11 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		"agentKinds": s.bridge.AgentKinds(),
 		"time":       time.Now().Format(time.RFC3339),
 		"version":    Version,
+		// Build identity (vibe-opt #2): a phone shell comparing versions can
+		// also tell two builds of the same tag apart.
+		"commit":    buildinfo.Commit,
+		"buildTime": buildinfo.BuildTime,
+		"dirty":     buildinfo.Dirty == "true",
 	})
 }
 
@@ -493,13 +505,18 @@ func (s *Server) handleTaskEnqueue(w http.ResponseWriter, r *http.Request) {
 // handleTaskList returns the task ledger.
 func (s *Server) handleTaskList(w http.ResponseWriter, r *http.Request) {
 	if s.tasks == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"tasks": nil, "paused": false})
+		writeJSON(w, http.StatusOK, map[string]any{"tasks": []any{}, "paused": false})
 		return
 	}
 	list, err := s.tasks.ListTasks(r.Context(), r.URL.Query().Get("state"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// Empty ledgers must serialize as [] (not null): every client can then
+	// iterate the field without a nil check (vibe-opt #16).
+	if list == nil {
+		list = []*acpclient.Task{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": list, "paused": s.tasks.Paused()})
 }
@@ -1010,14 +1027,16 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok := bearerToken(r)
 		if tok == "" {
-			writeError(w, http.StatusUnauthorized, "missing bearer token")
+			writeErrorH(w, http.StatusUnauthorized, "auth_missing", "missing bearer token",
+				"Sign in at the console URL (bootstrap code from the daemon log) or send Authorization: Bearer <token>.")
 			return
 		}
 		s.authMu.Lock()
 		ok := s.validTokenLocked(tok)
 		s.authMu.Unlock()
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "invalid bearer token")
+			writeErrorH(w, http.StatusUnauthorized, "auth_invalid", "invalid bearer token",
+				"The console session may have expired (8h idle / 24h absolute) or the daemon restarted, which invalidates browser sessions. Sign in again.")
 			return
 		}
 		next(w, r)
@@ -1042,6 +1061,12 @@ func bearerToken(r *http.Request) string {
 		}
 		return ""
 	}
+	// HttpOnly session cookie (vibe-opt #6): the browser attaches it to WS
+	// handshakes automatically, so the console no longer needs the token in
+	// the WS URL. SameSite=Strict keeps cross-site requests from riding it.
+	if c, err := r.Cookie(consoleCookieName); err == nil && c.Value != "" {
+		return c.Value
+	}
 	return ""
 }
 
@@ -1061,6 +1086,13 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // console localizes by code instead of pattern-matching English prose.
 func writeErrorC(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg, "code": code})
+}
+
+// writeErrorH is writeErrorC plus an actionable hint (vibe-opt #18): the
+// console shows the hint verbatim under the localized message instead of
+// leaving the operator with a bare English error string.
+func writeErrorH(w http.ResponseWriter, status int, code, msg, hint string) {
+	writeJSON(w, status, map[string]any{"error": msg, "code": code, "hint": hint})
 }
 
 // writeBridgeError maps adapter/bridge errors onto HTTP statuses.

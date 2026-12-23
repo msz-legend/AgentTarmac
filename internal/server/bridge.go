@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenttarmac/agenttarmac/internal/acpclient"
+	"github.com/agenttarmac/agenttarmac/internal/buildinfo"
 )
 
 // ACPAdapter is the contract the bridge requires from a runtime adapter.
@@ -140,7 +141,9 @@ type clarificationRef struct {
 }
 
 // Version is the daemon version surfaced in the console (settings + statusline).
-const Version = "v0.2.0-m2"
+// It comes from internal/buildinfo so a release build reports its git tag and a
+// local build honestly says "dev" (vibe-opt #2).
+var Version = buildinfo.Version
 
 // UIEvent is the web-console event shape — the PRD §6 / EVENT_MODEL v0.2
 // frozen envelope: v=2, event_id, RFC3339(ms) UTC timestamp, agent ref,

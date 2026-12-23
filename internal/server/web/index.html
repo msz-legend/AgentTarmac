@@ -837,7 +837,7 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
 
 <script>
 "use strict";
-const BOOT = window.__TARMAC_BOOT__ || {token:"", version:"", addr:""};
+const BOOT = window.__TARMAC_BOOT__ || {token:"", version:"", commit:"", buildTime:"", addr:""};
 // P0-3: the console token lives in localStorage so every tab of this origin
 // shares one daemon session — a new tab enters without a bootstrap code.
 // sessionStorage keeps legacy-migrated tokens readable once.
@@ -4027,9 +4027,14 @@ document.addEventListener("keydown", e => {
 /* ---------- boot ---------- */
 $("#cfgAddr").textContent = location.host;
 $("#cfgToken").textContent = TOKEN ? TOKEN.slice(0,4) + "…" + TOKEN.slice(-4) : "—";
-$("#cfgVersion").textContent = BOOT.version || "—";
+/* Build identity (vibe-opt #2): tag + short commit + build time, so a local
+   "dev" build is never mistaken for a release and two builds of one tag are
+   distinguishable. */
+$("#cfgVersion").textContent = (BOOT.version || "—")
+  + (BOOT.commit ? " · " + BOOT.commit : "")
+  + (BOOT.buildTime && BOOT.buildTime !== "unknown" ? " · " + BOOT.buildTime : "");
 $("#cfgStartedAt").textContent = BOOT.startedAt ? t("进程启动于") + " " + new Date(BOOT.startedAt * 1000).toLocaleString() : "—";
-$("#slVer").textContent = BOOT.version || "";
+$("#slVer").textContent = (BOOT.version || "") + (BOOT.commit ? "+" + BOOT.commit : "");
 $("#stDaemon").textContent = "online";
 
 function startConsole(){

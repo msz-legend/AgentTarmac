@@ -167,13 +167,28 @@ type UIEventAgent struct {
 	InstanceID string `json:"instance_id,omitempty"`
 }
 
+// instanceID is the daemon's real instance identity (the stable hubID from
+// <data>/identity.json), shown next to every agent attribution in the console.
+// It stays "hub" only when no pairing store is configured (unit tests).
+var instanceID = "hub"
+
+// SetInstanceID records the real identity. Called once from SetPairingStore.
+func SetInstanceID(id string) {
+	if id != "" {
+		instanceID = id
+	}
+}
+
+// InstanceID returns the current instance identity.
+func InstanceID() string { return instanceID }
+
 // agentRef stamps the agent attribution block; nil when the kind is unknown
 // (the envelope then falls back to the session lookup in recordUIEvent).
 func agentRef(kind string) *UIEventAgent {
 	if kind == "" {
 		return nil
 	}
-	return &UIEventAgent{Kind: kind, Version: Version, InstanceID: "hub"}
+	return &UIEventAgent{Kind: kind, Version: Version, InstanceID: InstanceID()}
 }
 
 // uiEventRingCap bounds the in-memory event ring backing GET /api/events
@@ -317,7 +332,7 @@ func (b *Bridge) recordFrameIn(f InboundFrame) {
 		}
 	}
 	b.recordUIEvent(UIEvent{Type: "tool_result",
-		Agent:     &UIEventAgent{Kind: f.AgentKind, Version: Version, InstanceID: "hub"},
+		Agent:     &UIEventAgent{Kind: f.AgentKind, Version: Version, InstanceID: InstanceID()},
 		SessionID: p.SessionID,
 		Payload:   map[string]any{"tool": p.Name, "call_id": p.ToolCallID}})
 }
@@ -944,7 +959,7 @@ func (b *Bridge) SendAgentRequest(req AgentRequest) (AgentRequest, error) {
 		"method":    req.Method,
 		"params":    req.Params,
 	})
-	b.recordUIEvent(UIEvent{Type: "task", Agent: &UIEventAgent{Kind: req.AgentKind, Version: Version, InstanceID: "hub"},
+	b.recordUIEvent(UIEvent{Type: "task", Agent: &UIEventAgent{Kind: req.AgentKind, Version: Version, InstanceID: InstanceID()},
 		Payload: map[string]any{"action": "dispatch", "method": req.Method, "request_id": req.RequestID}})
 	return req, nil
 }

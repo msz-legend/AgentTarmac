@@ -45,7 +45,7 @@
 | 14 | pairing secret 加密落盘 | P2 | 已撤销（已实现） | Android `PairingStore.java` 用 Android Keystore AES-GCM 加密 secret；桌面壳 `desktop/main.js` 用 `safeStorage`（Windows DPAPI）；PC 端 `pairing.json` 只存 SHA-256 hash，无可逆明文 |
 | 15 | Android debug flavor | P2 | 完成 | debug buildType：applicationIdSuffix `.debug` + versionNameSuffix `-debug`（与 release 并存安装）；debug 专属菜单（点/长按 banner：扫码/手动输入/导出日志/运行状态）；真机验证 |
 | 16 | 空集合形状统一 | P1 | 完成 | /api/tasks 空时返回 []；TestTaskListEmptyIsArray |
-| 17 | agents 实例标识真实化 | P1 | 待办 | — |
+| 17 | agents 实例标识真实化 | P1 | 完成 | bridge.InstanceID（SetPairingStore 注入 hubID）+ agentRef/tool_result/task//api/agents/BOOT/JS INSTANCE 全链路替换硬编码 "hub"；TestInstanceIdentityIsHubID |
 | 18 | 错误信息带上下文/hint | P1 | 进行中 | 401 带 code+hint（writeErrorH）；控制台本地化展示待 S5 |
 | 19 | rebind 幂等保护 | P2 | 完成 | 路由包 idempotent()；TestRebindIdempotent |
 | 20 | 控制台紧凑模式 | P2 | 待办 | — |

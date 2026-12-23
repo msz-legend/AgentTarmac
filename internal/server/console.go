@@ -63,6 +63,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"buildTime": buildinfo.BuildTime,
 		"addr":         "ws://" + r.Host + "/ws",
 		"startedAt":    processStart.Unix(),
+		// #17: real instance identity for agent attributions in the UI.
+		"instance": InstanceID(),
 	})
 	if err != nil {
 		boot = []byte(`{"token":"","version":"","addr":""}`)
@@ -125,7 +127,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 					Payload:   env.Payload,
 				}
 				if e.AgentKind != "" {
-					ui.Agent = &UIEventAgent{Kind: e.AgentKind, Version: Version, InstanceID: "hub"}
+					ui.Agent = &UIEventAgent{Kind: e.AgentKind, Version: Version, InstanceID: InstanceID()}
 				}
 				out = append(out, ui)
 			}
@@ -188,7 +190,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		agents = append(agents, map[string]any{
 			"kind":        k,
 			"version":     Version,
-			"instance_id": "hub",
+			"instance_id": InstanceID(),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": agents})

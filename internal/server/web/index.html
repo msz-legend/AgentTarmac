@@ -837,7 +837,9 @@ button:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed
 
 <script>
 "use strict";
-const BOOT = window.__TARMAC_BOOT__ || {token:"", version:"", commit:"", buildTime:"", addr:""};
+const BOOT = window.__TARMAC_BOOT__ || {token:"", version:"", commit:"", buildTime:"", addr:"", instance:"hub"};
+// #17: real daemon instance identity (hubID), shown next to each agent.
+const INSTANCE = BOOT.instance || "hub";
 // P0-3: the console token lives in localStorage so every tab of this origin
 // shares one daemon session — a new tab enters without a bootstrap code.
 // sessionStorage keeps legacy-migrated tokens readable once.
@@ -1983,7 +1985,7 @@ function upsertSessionFromEvent(e){
   if (!id) return;
   let s = S.sessions.find(x => x.id === id);
   if (!s){
-    s = {id, kind: (e.agent && e.agent.kind) || "", instance: "hub",
+    s = {id, kind: (e.agent && e.agent.kind) || "", instance: INSTANCE,
          cwd: "", state: "", last: e.ts, created: e.ts};
     S.sessions.push(s);
   }
@@ -2790,7 +2792,7 @@ async function refreshSessions(){
   try {
     const se = await api("/api/sessions");
     S.sessions = (se.sessions || []).map(s => ({
-      id: s.id, kind: s.agentKind || "claude_code", version: "", instance: "hub",
+      id: s.id, kind: s.agentKind || "claude_code", version: "", instance: INSTANCE,
       cwd: s.cwd, turns: s.turns, state: mapState(s.status),
       rawStatus: s.status,
       title: s.title || "", origin: s.origin || "managed", parent: s.parentSessionId || "",
@@ -4070,7 +4072,7 @@ async function rebuildLedger(){
       if (key) S.seenEventKeys.add(key);
     }
     S.sessions = (se.sessions || []).map(s => ({
-      id: s.id, kind: s.agentKind || "claude_code", version: "", instance: "hub",
+      id: s.id, kind: s.agentKind || "claude_code", version: "", instance: INSTANCE,
       cwd: s.cwd, turns: s.turns, state: mapState(s.status), rawStatus: s.status,
       title: s.title || "", origin: s.origin || "managed", parent: s.parentSessionId || "",
       tokensIn: s.inputTokens || 0, tokensOut: s.outputTokens || 0,

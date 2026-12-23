@@ -136,6 +136,8 @@ func (s *Server) SetPairingStore(dir string) {
 	s.sessionsFile = filepath.Join(dir, "console-sessions.json")
 	if id, err := loadOrCreateIdentity(dir); err == nil {
 		s.hubID = id
+		// #17: agent attributions carry the real instance identity, not "hub".
+		SetInstanceID(id)
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, pairingFile)); err != nil {
 		s.pairingSecret, _ = rotatePairingSecret(dir)

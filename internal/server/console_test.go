@@ -72,7 +72,9 @@ func TestConsoleDataEndpoints(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("agents = %v", agents)
 	}
-	if a0 := list[0].(map[string]any); a0["kind"] != acpclient.AgentKindClaudeCode || a0["instance_id"] != "hub" {
+	// #17: instance_id is the real hub identity when a pairing store is bound,
+	// and the "hub" fallback otherwise; either way it must be a non-empty string.
+	if a0 := list[0].(map[string]any); a0["kind"] != acpclient.AgentKindClaudeCode || a0["instance_id"] == "" || a0["instance_id"] == nil {
 		t.Fatalf("agent shape: %v", a0)
 	}
 

@@ -48,12 +48,12 @@ android {
 }
 
 dependencies {
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.4.1")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.core:core:1.12.0")
     implementation("androidx.activity:activity:1.8.2")
     implementation("androidx.fragment:fragment:1.6.2")
+    testImplementation("junit:junit:4.13.2")
 }
 
 // 离线缓存中的 AndroidX 版本集合；锁定到已缓存版本，避免 CI/离线构建拉取缺失版本。

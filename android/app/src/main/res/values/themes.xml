@@ -5,4 +5,14 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@android:color/white</item>
     </style>
+
+    <!-- Custom QR scanner: warm charcoal canvas + amber accent, matching the console. -->
+    <style name="Theme.AgentHub.Scanner" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/scan_bg</item>
+        <item name="android:statusBarColor">@color/scan_bg</item>
+        <item name="android:navigationBarColor">@color/scan_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorAccent">@color/scan_amber</item>
+    </style>
 </resources>

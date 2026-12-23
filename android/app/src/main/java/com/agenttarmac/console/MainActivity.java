@@ -30,9 +30,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
-import com.journeyapps.barcodescanner.ScanContract;
-import com.journeyapps.barcodescanner.ScanOptions;
-
 /**
  * 手机瘦客户端：一次扫码绑定后常驻 WebView，relay 入口优先、直连兜底。
  * 页面通过 "AgentHubBridge" 读取 pairing secret / 清凭据 / 触发重扫。
@@ -49,11 +46,15 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     private PairingStore.Pairing pairing;
     private Handler handler;
     private Runnable timeoutRunnable;
-    private ActivityResultLauncher<ScanOptions> scanLauncher;
+    private ActivityResultLauncher<Intent> scanLauncher;
     private ActivityResultLauncher<String> cameraPermissionLauncher;
     private AlertDialog currentDialog;
     private boolean enteringEntry;
     private boolean tryingDirect;
+    // one-shot guard: after relay→direct fallback already failed, try direct→relay
+    // exactly once before giving up (daemon moved to a machine the old direct
+    // entry cannot reach, e.g. hub swap in relay V3).
+    private boolean triedRelayAfterDirect;
     private String consoleVersion;   // last console version seen (R9 heal)
     private boolean healingConsole;  // a heal reload is in flight
     private int healsUsed;           // bounded: max 2 heal reloads per process
@@ -68,8 +69,22 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         store = new PairingStore(this);
         handler = new Handler(Looper.getMainLooper());
 
-        scanLauncher = registerForActivityResult(new ScanContract(), result -> {
-            String contents = result == null ? null : result.getContents();
+        // The custom scanner page returns either the decoded QR text (camera or gallery),
+        // RESULT_DECODE_FAILED, RESULT_MANUAL_INPUT, or RESULT_CANCELED. Camera and gallery
+        // share this single binding path unchanged.
+        scanLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(), result -> {
+            if (result == null) {
+                showError("未识别到二维码", true);
+                return;
+            }
+            if (result.getResultCode() == QrScannerActivity.RESULT_MANUAL_INPUT) {
+                showManualInput(null);
+                return;
+            }
+            Intent data = result.getData();
+            String contents = result.getResultCode() == RESULT_OK && data != null
+                    ? data.getStringExtra(QrScannerActivity.EXTRA_SCAN_CONTENT) : null;
             if (contents == null || contents.trim().isEmpty()) {
                 showError("未识别到二维码", true);
                 return;
@@ -116,6 +131,11 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             @Override
             public void onPageFinished(WebView view, String url) {
                 cancelLoadTimeout();
+                // Rebind/V3: enteringEntry was only cleared on the FAILURE path,
+                // so after the first successful load every later QR injection
+                // (onNewIntent → bindAndLoad → loadEntry) was silently skipped
+                // and the page kept the old entry forever.
+                enteringEntry = false;
                 if (openDeskOnLoad) {
                     openDeskOnLoad = false;
                     view.evaluateJavascript(
@@ -339,6 +359,21 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         super.onNewIntent(intent);
         setIntent(intent);
         consumeNotificationIntent(intent);
+        // V3 fix: a QR injected while the activity is already running must not
+        // be ignored — the page would stay on the previous entry (possibly a
+        // dead direct one) and retry ERR_EMPTY_RESPONSE forever.
+        String injected = intent.getStringExtra(EXTRA_PAIRING_JSON);
+        Log.i("AgentHub", "onNewIntent: injected=" + (injected == null ? "null" : "len=" + injected.length()));
+        if (injected != null && !injected.trim().isEmpty()) {
+            try {
+                PairingStore.Pairing p = PairingQR.parse(injected.trim());
+                Log.i("AgentHub", "onNewIntent: parsed hub=" + p.hubID + " relay=" + p.relay);
+                bindAndLoad(p);
+            } catch (PairingQR.ParseException e) {
+                Log.i("AgentHub", "onNewIntent: parse FAILED " + e.getMessage());
+                showError(e.getMessage(), true);
+            }
+        }
     }
 
     /** Notification tap lands here: route by event type and stay idempotent. */
@@ -416,9 +451,11 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
     private void bindAndLoad(PairingStore.Pairing parsed) {
         try {
+            Log.i("AgentHub", "bindAndLoad: saving pairing, enteringEntry=" + enteringEntry);
             store.save(parsed);
             pairing = parsed;
             tryingDirect = false;
+            triedRelayAfterDirect = false;
             loadEntry();
         } catch (PairingStore.StoreException e) {
             showError(e.getMessage(), true);
@@ -426,7 +463,10 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     }
 
     private void loadEntry() {
-        if (pairing == null || enteringEntry) return;
+        if (pairing == null || enteringEntry) {
+            Log.i("AgentHub", "loadEntry: skipped pairing=" + (pairing != null) + " enteringEntry=" + enteringEntry);
+            return;
+        }
         String url = tryingDirect ? pairing.direct : pairing.relay;
         if (isEmpty(url)) {
             tryingDirect = true;
@@ -450,6 +490,12 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         enteringEntry = false;
         if (!tryingDirect && !isEmpty(pairing.direct)) {
             tryingDirect = true;
+            loadEntry();
+            return;
+        }
+        if (tryingDirect && !isEmpty(pairing.relay) && !triedRelayAfterDirect) {
+            triedRelayAfterDirect = true;
+            tryingDirect = false;
             loadEntry();
             return;
         }
@@ -482,12 +528,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     }
 
     private void launchScanner() {
-        ScanOptions options = new ScanOptions()
-                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt("扫描 daemon 控制台二维码")
-                .setBeepEnabled(false)
-                .setOrientationLocked(false);
-        scanLauncher.launch(options);
+        scanLauncher.launch(new Intent(this, QrScannerActivity.class));
     }
 
     private void showError(String message, boolean allowRescan) {
@@ -502,6 +543,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         if (!allowRescan) {
             builder.setPositiveButton("重试", (d, w) -> {
                 tryingDirect = false;
+                triedRelayAfterDirect = false;
                 loadEntry();
             });
         }

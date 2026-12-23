@@ -488,7 +488,7 @@ function localize(){
 function setLang(l){
   lang = l;
   try { localStorage.setItem("tarmac.lang", l); } catch(e){}
-  localize(); renderAll();
+  localize(); renderAll(); if (typeof S.connUp === "boolean") setConn(S.connUp);
 }
 
 /* ---------- state ---------- */
@@ -1040,7 +1040,9 @@ function wsToEvent(m){
   return null;
 }
 function setConn(up){
-  const el = $("#slConn");
+  const el = $("#slConn"); if (!el) return;
+  S.connUp = up;
+  el.removeAttribute("data-i18n"); // live status: language re-renders must not reset it
   el.textContent = up ? t("已连接") : t("已断开");
   el.style.color = up ? "var(--green)" : "var(--red)";
 }

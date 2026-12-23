@@ -62,6 +62,10 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     private boolean openDeskOnLoad;
     private ActivityResultLauncher<String> notifyPermissionLauncher;
     private String pendingEventJson;
+    // #8: the pairing that was in effect before the current bind attempt. It
+    // is kept until the new entry actually loads a hub console, so a bad QR
+    // (dead hub, wrong address) can never strand the phone on a dead page.
+    private PairingStore.Pairing pendingRollback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -164,7 +168,9 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
                 if (request != null && request.isForMainFrame()
-                        && errorResponse.getStatusCode() >= 500) {
+                        // #8: any 4xx/5xx main-frame response (404 hub-not-found,
+                        // 502 relay offline, …) is a failed entry, not just 5xx.
+                        && errorResponse.getStatusCode() >= 400) {
                     onEntryFailed();
                 }
             }
@@ -300,6 +306,9 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                         String dom = parts.length > 2 ? parts[2] : "";
                         if ("err".equals(parts[0])) {
                             // daemon unreachable or unversioned healthz: cannot judge
+                            // #8: the entry document loaded but the daemon behind it
+                            // is unreachable — treat it as a failed bind.
+                            if (pendingRollback != null) failEntry();
                             return;
                         }
                         String server = parts.length > 1 ? parts[1] : "";
@@ -319,6 +328,13 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             return;
                         }
                         if (dom.isEmpty()) {
+                            // #8: HTTP 200 but not a hub console page (relay
+                            // offline portal, wrong hub, captive portal…).
+                            if (pendingRollback != null && consoleVersion == null) {
+                                Log.i("AgentHub", "entry loaded a non-console page; restoring previous pairing");
+                                failEntry();
+                                return;
+                            }
                             if (consoleVersion == null) {
                                 return; // not a hub console page yet (portal/error)
                             }
@@ -331,6 +347,12 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             healingConsole = true;
                             view.reload();
                             return;
+                        }
+                        // The new entry is a real hub console: the bind is good.
+                        // Guard on the URL so a still-loaded OLD console cannot
+                        // clear the rollback before the new entry finishes.
+                        if (pendingRollback != null && onBoundEntry(view)) {
+                            pendingRollback = null;
                         }
                         consoleVersion = dom;
                         if (server.equals(dom)) return;
@@ -352,6 +374,15 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             return v.substring(1, v.length() - 1);
         }
         return v;
+    }
+
+    /** True when the WebView is showing one of the entries of the current pairing. */
+    private boolean onBoundEntry(WebView view) {
+        if (pairing == null || view == null) return false;
+        String cur = view.getUrl();
+        if (cur == null || cur.isEmpty()) return false;
+        return (!isEmpty(pairing.direct) && cur.startsWith(pairing.direct))
+                || (!isEmpty(pairing.relay) && cur.startsWith(pairing.relay));
     }
 
     @Override
@@ -450,10 +481,17 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     }
 
     private void bindAndLoad(PairingStore.Pairing parsed) {
+        PairingStore.Pairing previous = null;
+        try {
+            previous = store.load();
+        } catch (PairingStore.StoreException ignored) {
+            // Corrupt previous binding: nothing worth restoring.
+        }
         try {
             Log.i("AgentHub", "bindAndLoad: saving pairing, enteringEntry=" + enteringEntry);
             store.save(parsed);
             pairing = parsed;
+            pendingRollback = previous;
             tryingDirect = false;
             triedRelayAfterDirect = false;
             loadEntry();
@@ -497,6 +535,25 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             triedRelayAfterDirect = true;
             tryingDirect = false;
             loadEntry();
+            return;
+        }
+        failEntry();
+    }
+
+    // #8: a failed entry must not leave the new pairing persisted. Restore the
+    // previous good one and offer a one-tap way back; only when there was no
+    // previous pairing do we show the plain error dialog.
+    private void failEntry() {
+        PairingStore.Pairing restored = pendingRollback;
+        if (restored != null) {
+            pendingRollback = null;
+            try {
+                store.save(restored);
+            } catch (PairingStore.StoreException e) {
+                Log.e("AgentHub", "rollback save failed", e);
+            }
+            pairing = restored;
+            showRestored();
             return;
         }
         showError("控制台入口不可达（relay 与直连均失败）。请确认 daemon 已启动、relay 已拨入；必要时重新扫码。", true);
@@ -548,6 +605,23 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             });
         }
         currentDialog = builder.create();
+        currentDialog.show();
+    }
+
+    private void showRestored() {
+        dismissDialog();
+        currentDialog = new AlertDialog.Builder(this)
+                .setTitle("连接失败")
+                .setMessage("新配对不可达，已恢复上一份可用配对。")
+                .setCancelable(false)
+                .setPositiveButton("回到上一配对", (d, w) -> {
+                    tryingDirect = false;
+                    triedRelayAfterDirect = false;
+                    loadEntry();
+                })
+                .setNeutralButton("重新扫码", (d, w) -> requestScan())
+                .setNegativeButton("手动输入", (d, w) -> showManualInput(null))
+                .create();
         currentDialog.show();
     }
 

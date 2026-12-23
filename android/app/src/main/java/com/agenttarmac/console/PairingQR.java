@@ -51,8 +51,9 @@ final class PairingQR {
         if (secret.isEmpty()) {
             throw new ParseException("缺少 secret");
         }
-        if (!secret.matches("[0-9a-fA-F]{64}")) {
-            throw new ParseException("secret 格式不对：应为 64 位十六进制字符串（当前 " + secret.length() + " 位）");
+        // #23: the daemon owns the secret length (48 hex today) - don't pin 64.
+        if (!PairingText.looksLikeSecret(secret)) {
+            throw new ParseException("secret 格式不对：应为 32-128 位（偶数位）十六进制字符串（当前 " + secret.length() + " 位）");
         }
         JSONObject entry = root.optJSONObject("entry");
         String relay = "";

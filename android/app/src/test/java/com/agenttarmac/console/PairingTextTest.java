@@ -52,4 +52,19 @@ public class PairingTextTest {
         assertFalse(PairingText.looksLikeUrl(JSON));
         assertFalse(PairingText.looksLikeUrl(null));
     }
+
+    /** #23: the daemon's 48-hex secret must be accepted, not only 64. */
+    @Test
+    public void acceptsDaemonSecretLengths() {
+        String hex48 = "333f479e5aecc6a881dd8790cba7925cec12132eeeb49af9";
+        String hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        assertTrue(PairingText.looksLikeSecret(hex48));
+        assertTrue(PairingText.looksLikeSecret(hex64));
+        assertTrue(PairingText.looksLikeSecret("  " + hex48 + " "));
+        assertFalse(PairingText.looksLikeSecret("s"));
+        assertFalse(PairingText.looksLikeSecret(hex48.substring(1)));
+        assertFalse(PairingText.looksLikeSecret(hex64 + "0"));
+        assertFalse(PairingText.looksLikeSecret("zz3456789abcdef0123456789abcdef0123"));
+        assertFalse(PairingText.looksLikeSecret(null));
+    }
 }

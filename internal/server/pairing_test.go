@@ -168,3 +168,38 @@ func TestPairDoesNotBurnSecret(t *testing.T) {
 	// doesn't matter for reuse.
 	_ = time.Now()
 }
+
+// N-1: a daemon bound to 0.0.0.0 must not hand the phone an unusable
+// "http://0.0.0.0:8799/" direct entry; the Host the console used wins.
+func TestPairingQRRewritesUnspecifiedDirectHost(t *testing.T) {
+	srv, _ := newPairingTestServer(t)
+	srv.SetEntryURLs("", "http://0.0.0.0:8799/")
+
+	qr := func(target string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Header.Set("Authorization", "Bearer daemon-token-000000000000000000000000")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("qr = %d: %s", w.Code, w.Body.String())
+		}
+		var body struct {
+			Entry struct{ Direct string }
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("qr body: %v", err)
+		}
+		return body.Entry.Direct
+	}
+
+	if got := qr("http://192.168.0.101:8799/api/pairing/qr"); got != "http://192.168.0.101:8799/" {
+		t.Fatalf("direct = %q, want the Host the console used", got)
+	}
+
+	// A concrete configured host is left alone.
+	srv.SetEntryURLs("", "http://10.0.0.2:8787/")
+	if got := qr("http://192.168.0.101:8799/api/pairing/qr"); got != "http://10.0.0.2:8787/" {
+		t.Fatalf("direct = %q, want the configured entry", got)
+	}
+}

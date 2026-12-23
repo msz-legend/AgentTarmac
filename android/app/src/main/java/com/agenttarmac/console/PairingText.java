@@ -45,6 +45,16 @@ final class PairingText {
         return s.trim();
     }
 
+    /**
+     * #23: the daemon mints the secret (currently 24 random bytes = 48 hex),
+     * so the app must not pin one exact length: accept any even-looking hex
+     * token of 32-128 chars and let the daemon reject a wrong secret.
+     */
+    static boolean looksLikeSecret(String raw) {
+        if (raw == null) return false;
+        return raw.trim().matches("([0-9a-fA-F]{2}){16,64}");
+    }
+
     /** True when the text looks like a bare entry URL rather than QR JSON. */
     static boolean looksLikeUrl(String raw) {
         if (raw == null) return false;

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,17 +167,46 @@ func (s *Server) SetEntryURLs(relay, direct string) {
 	s.relayEntry, s.directEntry = relay, direct
 }
 
-func (s *Server) pairingPayload(secret string) map[string]any {
+func (s *Server) pairingPayload(secret string, r *http.Request) map[string]any {
 	return map[string]any{
 		"hubID":  s.hubID,
 		"secret": secret,
 		"v":      1,
 		"entry": map[string]any{
 			"relay":  s.relayEntry,
-			"direct": s.directEntry,
+			"direct": s.directEntryHint(r),
 		},
 		"issuedAt": time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+// N-1: the direct entry is derived from the listen address, so a daemon bound
+// to 0.0.0.0 hands the phone an unusable "http://0.0.0.0:8799/" QR. In that
+// case fall back to the Host the console actually used to reach us.
+func (s *Server) directEntryHint(r *http.Request) string {
+	direct := s.directEntry
+	if direct == "" || r == nil {
+		return direct
+	}
+	u, err := url.Parse(direct)
+	if err != nil {
+		return direct
+	}
+	host := u.Hostname()
+	if host != "0.0.0.0" && host != "::" {
+		return direct
+	}
+	if r.Host == "" {
+		return direct
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if p := r.Header.Get("X-Forwarded-Proto"); p == "http" || p == "https" {
+		scheme = p
+	}
+	return scheme + "://" + r.Host + "/"
 }
 
 // handlePairingQR returns everything the phone needs in one scan.
@@ -207,7 +237,7 @@ func (s *Server) handlePairingQR(w http.ResponseWriter, r *http.Request) {
 		s.pairingSecret = secret
 		s.authMu.Unlock()
 	}
-	writeJSON(w, http.StatusOK, s.pairingPayload(secret))
+	writeJSON(w, http.StatusOK, s.pairingPayload(secret, r))
 }
 
 // handleRebind rotates the secret; old devices get 401 code=rebound.
@@ -230,7 +260,7 @@ func (s *Server) handleRebind(w http.ResponseWriter, r *http.Request) {
 	s.lastRotatedHash = oldHash
 	s.pairingSecret = secret
 	s.authMu.Unlock()
-	writeJSON(w, http.StatusOK, s.pairingPayload(secret))
+	writeJSON(w, http.StatusOK, s.pairingPayload(secret, r))
 }
 
 // handlePair exchanges a long-lived pairing secret for a consoleSession token.

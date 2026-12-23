@@ -422,8 +422,10 @@ func (s *Server) Handler() http.Handler {
 	// renders (including the embedded terminal) offline and on mobile.
 	mux.HandleFunc("GET /vendor/{name}", s.handleVendor)
 	// #1: the console ships as index.html + console.css + console.js.
-	mux.HandleFunc("GET /console.css", s.handleConsoleAsset("console.css"))
-	mux.HandleFunc("GET /console.js", s.handleConsoleAsset("console.js"))
+	mux.HandleFunc("GET /console.css", s.handleWebAsset("console.css"))
+	mux.HandleFunc("GET /console.js", s.handleWebAsset("console.js"))
+	// #7: machine-readable API description, generated from this route table.
+	mux.HandleFunc("GET /openapi.json", s.handleWebAsset("openapi.json"))
 	// #1 hot update: dev-only source hash the page polls to reload itself.
 	mux.HandleFunc("GET /api/dev/assets", s.handleDevAssets)
 	// Some browsers/WebViews still probe /favicon.ico despite the inline data

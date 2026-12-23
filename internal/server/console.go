@@ -837,10 +837,11 @@ func (s *Server) handleSW(w http.ResponseWriter, r *http.Request) {
 
 // #1: the console is split into index.html + console.css + console.js. The two
 // assets are served separately with an ETag so an upgrade revalidates instead
-// of running stale JS against a new daemon.
-var consoleAssetTypes = map[string]string{
+// of running stale JS against a new daemon. #7 adds the generated OpenAPI doc.
+var webAssetTypes = map[string]string{
 	"console.css": "text/css; charset=utf-8",
 	"console.js":  "text/javascript; charset=utf-8",
+	"openapi.json": "application/json; charset=utf-8",
 }
 
 // readWebFile reads one console source: the on-disk file in dev mode (hot
@@ -874,9 +875,9 @@ func (s *Server) devConsoleDir() string {
 // SetDevWebDir overrides the dev-mode console source directory.
 func (s *Server) SetDevWebDir(dir string) { s.devWebDir = dir }
 
-// handleConsoleAsset serves console.css or console.js.
-func (s *Server) handleConsoleAsset(name string) http.HandlerFunc {
-	contentType := consoleAssetTypes[name]
+// handleWebAsset serves one of the split console/API assets.
+func (s *Server) handleWebAsset(name string) http.HandlerFunc {
+	contentType := webAssetTypes[name]
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, cacheControl, err := s.readWebFile(name)
 		if err != nil {

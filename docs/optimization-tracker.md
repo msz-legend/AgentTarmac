@@ -35,7 +35,7 @@
 | 4 | 统一 dev 脚本入口 | P1 | 完成 | scripts/dev.ps1（build/dev/test/vet/android/e2e/version）；已实跑 version/build |
 | 5 | 可配置会话 TTL | P1 | 完成 | `-session-ttl`；实测 2h → BOOT sessionTTL=7200 |
 | 6 | Cookie 会话 / CLI 登录 | P1 | 完成 | HttpOnly SameSite=Strict cookie（login/refresh/pair 下发，logout 清除，bearerToken 回退）；TestCookieSessionAuth |
-| 7 | OpenAPI 接口描述 | P2 | 待办 | — |
+| 7 | OpenAPI 接口描述 | P2 | 完成 | web/openapi.json（OpenAPI 3.1，60 operations/53 paths，由 server.go 路由表生成，scripts/gen-openapi.mjs 可重生成）+ GET /openapi.json（ETag 可复用）；TestOpenAPICoversEveryRoute 反向解析 server.go 校验零漂移 |
 | 8 | 无效 QR 不覆盖好配对 | P0 | 完成 | MainActivity.pendingRollback + failEntry/showRestored + onBoundEntry URL 守卫 + 4xx 也判失败；荣耀真机注入死入口 QR → 弹「已恢复上一份可用配对」→ 回到上一配对 → 冷启动仍落在好配对 |
 | 9 | WebView 应用内错误壳 | P0 | 完成 | 原生 errorShell 覆盖 WebView（标题/消息/重新扫码/手动输入/导出日志）；真机截图为壳而非 Chromium 错误页 |
 | 10 | 重连状态可视化 | P1 | 完成 | 顶部 banner：正在连接 relay/直连、已连接 <version>、回到前台唤醒、连接失败、已恢复上一配对 |

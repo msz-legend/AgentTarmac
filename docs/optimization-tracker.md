@@ -29,7 +29,7 @@
 
 | # | 优化项 | 优先级 | 状态 | 证据 |
 |---|---|---|---|---|
-| 1 | 拆分 244KB 单文件控制台 + 热更新 | P0 | 待办 | — |
+| 1 | 拆分 244KB 单文件控制台 + 热更新 | P0 | 完成 | index.html 31KB（仅标记）+ console.css 21.5KB + console.js 194KB，/console.css //console.js 独立路由带 ETag 304 复用；`-dev` 从磁盘每次读取（no-store）+ /api/dev/assets 哈希轮询自动刷新页面；TestConsoleAssetsServed、TestDevConsoleHotUpdate |
 | 2 | 版本号构建注入 + 展示 | P0 | 完成 | internal/buildinfo + /healthz + console BOOT + scripts/dev.ps1 + release.yml；TestHealthzReportsBuildIdentity、buildinfo_test.go |
 | 3 | bootstrap code 可复用/落盘（dev） | P0 | 完成 | `-dev` → <data>/bootstrap-code.txt；TestDevModeBootstrapReusable；真机 daemon 连登两次 200 |
 | 4 | 统一 dev 脚本入口 | P1 | 完成 | scripts/dev.ps1（build/dev/test/vet/android/e2e/version）；已实跑 version/build |

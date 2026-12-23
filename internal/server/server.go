@@ -49,6 +49,9 @@ type Server struct {
 	// devMode keeps the bootstrap code reusable (dev builds log it on every
 	// start and a script may log in more than once). Never set in production.
 	devMode         bool
+	// devWebDir overrides where dev mode reads the console sources from
+	// (default: internal/server/web relative to the working directory).
+	devWebDir       string
 	consoleSessions map[string]*consoleSession
 	sessionsFile    string // empty when the pairing store (data dir) is unbound
 	authThrottles   map[string]*authThrottle
@@ -418,6 +421,11 @@ func (s *Server) Handler() http.Handler {
 	// Locally vendored terminal assets: no CDN dependency, so the console
 	// renders (including the embedded terminal) offline and on mobile.
 	mux.HandleFunc("GET /vendor/{name}", s.handleVendor)
+	// #1: the console ships as index.html + console.css + console.js.
+	mux.HandleFunc("GET /console.css", s.handleConsoleAsset("console.css"))
+	mux.HandleFunc("GET /console.js", s.handleConsoleAsset("console.js"))
+	// #1 hot update: dev-only source hash the page polls to reload itself.
+	mux.HandleFunc("GET /api/dev/assets", s.handleDevAssets)
 	// Some browsers/WebViews still probe /favicon.ico despite the inline data
 	// URI in index.html. Serve the same mark so no 404 shows up in the log.
 	mux.HandleFunc("GET /favicon.ico", s.handleFavicon)

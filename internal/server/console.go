@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -52,6 +54,14 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		}
 		webIndexHTML = raw
 	})
+	// #1 hot update: in dev mode the HTML comes from disk on every request, so
+	// markup edits show up on refresh without a rebuild.
+	indexHTML := webIndexHTML
+	if s.devMode {
+		if raw, _, err := s.readWebFile("index.html"); err == nil {
+			indexHTML = raw
+		}
+	}
 	boot, err := json.Marshal(map[string]any{
 		"token":        "",
 		"authRequired": true,
@@ -65,11 +75,13 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"startedAt":    processStart.Unix(),
 		// #17: real instance identity for agent attributions in the UI.
 		"instance": InstanceID(),
+		// #1: the page polls /api/dev/assets and reloads on change when true.
+		"dev": s.devMode,
 	})
 	if err != nil {
 		boot = []byte(`{"token":"","version":"","addr":""}`)
 	}
-	html := strings.Replace(string(webIndexHTML), "/*__BOOT__*/null", string(boot), 1)
+	html := strings.Replace(string(indexHTML), "/*__BOOT__*/null", string(boot), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// no-store: the console HTML is rebuilt with every daemon release —
 	// browser heuristic caching served a stale page after an upgrade and broke
@@ -821,6 +833,90 @@ func (s *Server) handleSW(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Service-Worker-Allowed", "/")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
+}
+
+// #1: the console is split into index.html + console.css + console.js. The two
+// assets are served separately with an ETag so an upgrade revalidates instead
+// of running stale JS against a new daemon.
+var consoleAssetTypes = map[string]string{
+	"console.css": "text/css; charset=utf-8",
+	"console.js":  "text/javascript; charset=utf-8",
+}
+
+// readWebFile reads one console source: the on-disk file in dev mode (hot
+// update, never cached), the embedded copy otherwise (revalidated by ETag).
+func (s *Server) readWebFile(name string) (raw []byte, cacheControl string, err error) {
+	if s.devMode {
+		if dir := s.devConsoleDir(); dir != "" {
+			if b, e := os.ReadFile(filepath.Join(dir, name)); e == nil {
+				return b, "no-store", nil
+			}
+		}
+	}
+	b, e := fs.ReadFile(webFS, "web/"+name)
+	return b, "no-cache", e
+}
+
+// devConsoleDir locates the console sources in a dev checkout. The documented
+// dev workflow runs the daemon from the repo root; tests point devWebDir at a
+// temp dir instead.
+func (s *Server) devConsoleDir() string {
+	if s.devWebDir != "" {
+		return s.devWebDir
+	}
+	dir := filepath.Join("internal", "server", "web")
+	if _, err := os.Stat(filepath.Join(dir, "console.js")); err == nil {
+		return dir
+	}
+	return ""
+}
+
+// SetDevWebDir overrides the dev-mode console source directory.
+func (s *Server) SetDevWebDir(dir string) { s.devWebDir = dir }
+
+// handleConsoleAsset serves console.css or console.js.
+func (s *Server) handleConsoleAsset(name string) http.HandlerFunc {
+	contentType := consoleAssetTypes[name]
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, cacheControl, err := s.readWebFile(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		sum := sha256.Sum256(raw)
+		etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", cacheControl)
+		w.Header().Set("ETag", etag)
+		if inm := r.Header.Get("If-None-Match"); inm != "" && strings.Contains(inm, etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+	}
+}
+
+// handleDevAssets reports a hash of the console sources so the open page can
+// reload itself after an edit (#1 hot update). Dev mode only.
+func (s *Server) handleDevAssets(w http.ResponseWriter, r *http.Request) {
+	if !s.devMode {
+		http.NotFound(w, r)
+		return
+	}
+	h := sha256.New()
+	for _, name := range []string{"index.html", "console.css", "console.js"} {
+		raw, _, err := s.readWebFile(name)
+		if err != nil {
+			continue
+		}
+		_, _ = h.Write([]byte(name))
+		_, _ = h.Write(raw)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"dev":  true,
+		"hash": hex.EncodeToString(h.Sum(nil))[:16],
+	})
 }
 
 // handleSessionContinue is PRD F7's "继续此会话". Three session flavours need

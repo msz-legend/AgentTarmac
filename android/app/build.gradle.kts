@@ -34,11 +34,22 @@ android {
         }
     }
     buildTypes {
+        // #15: debug builds install side by side with release
+        // (com.agenttarmac.console.debug) and expose the debug menu.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = if (keystoreProps.isNotEmpty()) signingConfigs.getByName("release")
                 else signingConfigs.getByName("debug")
         }
+    }
+
+    // BuildConfig.DEBUG/VERSION_NAME are used by the debug menu and log export.
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

@@ -11,7 +11,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.WebBackForwardList;
 import android.webkit.JsResult;
 import android.webkit.WebChromeClient;
@@ -21,8 +23,11 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -39,6 +44,9 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     private static final String EXTRA_PAIRING_JSON = "pairing_json";
     private static final String EXTRA_BOOTSTRAP_CODE = "bootstrap_code";
     private static final String EXTRA_OPEN_DESK = "open_desk";
+    // #13: documented test entry, e.g.
+    //   adb shell am start -n com.agenttarmac.console/.MainActivity --es debug_action scan
+    private static final String EXTRA_DEBUG_ACTION = "debug_action";
     private static final long LOAD_TIMEOUT_MS = 8000L;
 
     private WebView web;
@@ -62,6 +70,17 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     private boolean openDeskOnLoad;
     private ActivityResultLauncher<String> notifyPermissionLauncher;
     private String pendingEventJson;
+    // #9 in-app error shell (covers the raw Chromium error page), #10 status
+    // banner, #12/#13 exported log + intent entry points.
+    private FrameLayout root;
+    private TextView banner;
+    private LinearLayout errorShell;
+    private TextView errorTitle;
+    private TextView errorMessage;
+    private Button errorPrimary;
+    private final Runnable hideStatus = () -> {
+        if (banner != null) banner.setVisibility(View.GONE);
+    };
     // #8: the pairing that was in effect before the current bind attempt. It
     // is kept until the new entry actually loads a hub console, so a bad QR
     // (dead hub, wrong address) can never strand the phone on a dead page.
@@ -156,12 +175,16 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
+                    AppLog.record("AgentHub", "main-frame error " + error.getErrorCode()
+                            + " " + error.getDescription() + " url=" + request.getUrl());
                     onEntryFailed();
                 }
             }
 
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                AppLog.record("AgentHub", "main-frame error(legacy) " + errorCode
+                        + " " + description + " url=" + failingUrl);
                 onEntryFailed();
             }
 
@@ -171,6 +194,8 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                         // #8: any 4xx/5xx main-frame response (404 hub-not-found,
                         // 502 relay offline, …) is a failed entry, not just 5xx.
                         && errorResponse.getStatusCode() >= 400) {
+                    AppLog.record("AgentHub", "main-frame HTTP " + errorResponse.getStatusCode()
+                            + " url=" + request.getUrl());
                     onEntryFailed();
                 }
             }
@@ -204,44 +229,162 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                 return true;
             }
         });
-        setContentView(web);
+        root = new FrameLayout(this);
+        root.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // #10: native status banner (connecting / connected / failed).
+        banner = new TextView(this);
+        banner.setTextSize(13);
+        banner.setTextColor(Color.parseColor("#F3E1C8"));
+        banner.setBackgroundColor(Color.parseColor("#E61C1714"));
+        banner.setPadding(32, 18, 32, 18);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setVisibility(View.GONE);
+        if (BuildConfig.DEBUG) {
+            // #15: debug builds get an entry into the test actions (tap or
+            // long-press the banner; a tap is also what adb input can send).
+            View.OnClickListener openDebug = v -> showDebugMenu();
+            banner.setOnClickListener(openDebug);
+            banner.setOnLongClickListener(v -> {
+                showDebugMenu();
+                return true;
+            });
+            banner.post(() -> setStatus("debug build：长按此处打开测试菜单", true));
+        }
+        FrameLayout.LayoutParams bannerParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bannerParams.gravity = Gravity.TOP;
+        root.addView(banner, bannerParams);
+        // #9: in-app error shell instead of the raw Chromium error page.
+        errorShell = buildErrorShell();
+        errorShell.setVisibility(View.GONE);
+        root.addView(errorShell, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
 
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
             consumeNotificationIntent(getIntent());
             return;
         }
-        Intent intent = getIntent();
-        if (intent != null) {
-            String injected = intent.getStringExtra(EXTRA_PAIRING_JSON);
-            if (injected != null && !injected.trim().isEmpty()) {
-                try {
-                    bindAndLoad(PairingQR.parse(injected.trim()));
-                    return;
-                } catch (PairingQR.ParseException e) {
-                    showError(e.getMessage(), true);
-                    return;
-                }
-            }
-            String bootstrap = intent.getStringExtra(EXTRA_BOOTSTRAP_CODE);
-            if (bootstrap != null && !bootstrap.trim().isEmpty()) {
-                showManualInput("检测到旧引导码注入，扫码绑定已取代该流程；如需兜底请输入 QR JSON 或原引导码");
-                return;
-            }
-        }
         try {
-            PairingStore.Pairing saved = store.load();
-            if (saved == null) {
-                requestScan();
-            } else {
-                pairing = saved;
-                maybeRequestNotifyPermission();
-                loadEntry();
+            if (!handleIntent(getIntent())) {
+                PairingStore.Pairing saved = store.load();
+                if (saved == null) {
+                    requestScan();
+                } else {
+                    pairing = saved;
+                    maybeRequestNotifyPermission();
+                    loadEntry();
+                }
             }
             consumeNotificationIntent(getIntent());
         } catch (PairingStore.StoreException e) {
             showError(e.getMessage(), true);
         }
+    }
+
+    /**
+     * #13: one place for every intent-driven entry point. Returns true when the
+     * intent was consumed (pairing payload, debug action or legacy bootstrap).
+     */
+    private boolean handleIntent(Intent intent) {
+        if (intent == null) return false;
+        String injected = intent.getStringExtra(EXTRA_PAIRING_JSON);
+        if (injected != null && !injected.trim().isEmpty()) {
+            AppLog.record("AgentHub", "intent pairing_json len=" + injected.length());
+            try {
+                bindAndLoad(PairingQR.parse(injected));
+            } catch (PairingQR.ParseException e) {
+                AppLog.record("AgentHub", "intent pairing_json rejected: " + e.getMessage());
+                showError(e.getMessage(), true);
+            }
+            return true;
+        }
+        String debugAction = intent.getStringExtra(EXTRA_DEBUG_ACTION);
+        if (debugAction != null && !debugAction.trim().isEmpty()) {
+            AppLog.record("AgentHub", "intent debug_action=" + debugAction);
+            handleDebugAction(debugAction.trim());
+            return true;
+        }
+        String bootstrap = intent.getStringExtra(EXTRA_BOOTSTRAP_CODE);
+        if (bootstrap != null && !bootstrap.trim().isEmpty()) {
+            showManualInput("检测到旧引导码注入，扫码绑定已取代该流程；如需兜底请输入 QR JSON 或原引导码");
+            return true;
+        }
+        return false;
+    }
+
+    /** #13/#15: documented test actions, also reachable from the debug menu. */
+    private void handleDebugAction(String action) {
+        switch (action) {
+            case "scan":
+                requestScan();
+                break;
+            case "manual":
+                showManualInput(null);
+                break;
+            case "export_logs":
+                exportLogs();
+                break;
+            case "state":
+                showDebugState();
+                break;
+            default:
+                showError("未知 debug_action：" + action + "（可用 scan/manual/export_logs/state）", true);
+                break;
+        }
+    }
+
+    /** #12: share the in-app ring log as plain text (no adb needed). */
+    private void exportLogs() {
+        String text = AppLog.export();
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "AgentHub phone log")
+                .putExtra(Intent.EXTRA_TEXT, text);
+        try {
+            startActivity(Intent.createChooser(send, "导出日志"));
+        } catch (Exception e) {
+            showError("没有可用的分享目标；日志共 " + AppLog.size() + " 行，可接 adb 导出", true);
+        }
+    }
+
+    /** #13: current binding/state, never the secret itself. */
+    private void showDebugState() {
+        String entries = pairing == null ? "未绑定"
+                : "hub=" + pairing.hubID
+                        + "\nrelay=" + (isEmpty(pairing.relay) ? "-" : pairing.relay)
+                        + "\ndirect=" + (isEmpty(pairing.direct) ? "-" : pairing.direct);
+        String text = entries
+                + "\nenteringEntry=" + enteringEntry
+                + "\ntryingDirect=" + tryingDirect
+                + "\npendingRollback=" + (pendingRollback != null)
+                + "\nconsoleVersion=" + (consoleVersion == null ? "-" : consoleVersion)
+                + "\nversion=" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
+                + "\ndebugBuild=" + BuildConfig.DEBUG
+                + "\nlogLines=" + AppLog.size();
+        dismissDialog();
+        currentDialog = new AlertDialog.Builder(this)
+                .setTitle("运行状态")
+                .setMessage(text)
+                .setPositiveButton("导出日志", (d, w) -> exportLogs())
+                .setNegativeButton("关闭", null)
+                .create();
+        currentDialog.show();
+    }
+
+    /** #15: debug-only menu (long-press the status banner). */
+    private void showDebugMenu() {
+        String[] actions = {"扫码", "手动输入", "导出日志", "运行状态"};
+        String[] keys = {"scan", "manual", "export_logs", "state"};
+        dismissDialog();
+        currentDialog = new AlertDialog.Builder(this)
+                .setTitle("调试（debug build）")
+                .setItems(actions, (d, which) -> handleDebugAction(keys[which]))
+                .setNegativeButton("关闭", null)
+                .create();
+        currentDialog.show();
     }
 
     @Override
@@ -252,6 +395,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         // page would sit on a dead WS until a manual reload. On every
         // foreground return, force a reconnect + full state refresh.
         if (web != null) {
+            setStatus("回到前台，正在唤醒连接…", false);
             web.evaluateJavascript(
                     "try{window.__agenthubWake&&__agenthubWake()}catch(e){}", null);
             // R9: a daemon upgraded while the app sat in recents leaves the
@@ -316,11 +460,11 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             if (server.isEmpty()) return; // confirm on a later probe
                             healingConsole = false;
                             if (dom.equals(server)) {
-                                Log.i("AgentHub", "console version " + server
+                                AppLog.record("AgentHub", "console version " + server
                                         + " confirmed fresh after heal");
                                 return;
                             }
-                            Log.i("AgentHub", "console heal: still stale (" + dom
+                            AppLog.record("AgentHub", "console heal: still stale (" + dom
                                     + " vs " + server + "), retrying");
                             healsUsed++;
                             healingConsole = true;
@@ -331,7 +475,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             // #8: HTTP 200 but not a hub console page (relay
                             // offline portal, wrong hub, captive portal…).
                             if (pendingRollback != null && consoleVersion == null) {
-                                Log.i("AgentHub", "entry loaded a non-console page; restoring previous pairing");
+                                AppLog.record("AgentHub", "entry loaded a non-console page; restoring previous pairing");
                                 failEntry();
                                 return;
                             }
@@ -341,7 +485,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             // We had a console before but this page has no stamp:
                             // error page or a pre-versioning build. Recover with one
                             // bounded reload.
-                            Log.i("AgentHub", "console page lost version stamp;"
+                            AppLog.record("AgentHub", "console page lost version stamp;"
                                     + " reload once to recover");
                             healsUsed++;
                             healingConsole = true;
@@ -355,8 +499,10 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             pendingRollback = null;
                         }
                         consoleVersion = dom;
+                        hideShell();
+                        setStatus("已连接 " + dom, false);
                         if (server.equals(dom)) return;
-                        Log.i("AgentHub", "console version changed " + dom + " -> " + server
+                        AppLog.record("AgentHub", "console version changed " + dom + " -> " + server
                                 + "; reload once to drop stale cache");
                         healsUsed++;
                         healingConsole = true;
@@ -394,16 +540,18 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         // be ignored — the page would stay on the previous entry (possibly a
         // dead direct one) and retry ERR_EMPTY_RESPONSE forever.
         String injected = intent.getStringExtra(EXTRA_PAIRING_JSON);
-        Log.i("AgentHub", "onNewIntent: injected=" + (injected == null ? "null" : "len=" + injected.length()));
+        AppLog.record("AgentHub", "onNewIntent: injected=" + (injected == null ? "null" : "len=" + injected.length()));
         if (injected != null && !injected.trim().isEmpty()) {
             try {
                 PairingStore.Pairing p = PairingQR.parse(injected.trim());
-                Log.i("AgentHub", "onNewIntent: parsed hub=" + p.hubID + " relay=" + p.relay);
+                AppLog.record("AgentHub", "onNewIntent: parsed hub=" + p.hubID + " relay=" + p.relay);
                 bindAndLoad(p);
             } catch (PairingQR.ParseException e) {
-                Log.i("AgentHub", "onNewIntent: parse FAILED " + e.getMessage());
+                AppLog.record("AgentHub", "onNewIntent: parse FAILED " + e.getMessage());
                 showError(e.getMessage(), true);
             }
+        } else if (intent.getStringExtra(EXTRA_DEBUG_ACTION) != null) {
+            handleDebugAction(intent.getStringExtra(EXTRA_DEBUG_ACTION).trim());
         }
     }
 
@@ -488,7 +636,10 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             // Corrupt previous binding: nothing worth restoring.
         }
         try {
-            Log.i("AgentHub", "bindAndLoad: saving pairing, enteringEntry=" + enteringEntry);
+            AppLog.record("AgentHub", "bindAndLoad: hub=" + parsed.hubID
+                    + " relay=" + (isEmpty(parsed.relay) ? "-" : parsed.relay)
+                    + " direct=" + (isEmpty(parsed.direct) ? "-" : parsed.direct)
+                    + " enteringEntry=" + enteringEntry);
             store.save(parsed);
             pairing = parsed;
             pendingRollback = previous;
@@ -502,7 +653,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
     private void loadEntry() {
         if (pairing == null || enteringEntry) {
-            Log.i("AgentHub", "loadEntry: skipped pairing=" + (pairing != null) + " enteringEntry=" + enteringEntry);
+            AppLog.record("AgentHub", "loadEntry: skipped pairing=" + (pairing != null) + " enteringEntry=" + enteringEntry);
             return;
         }
         String url = tryingDirect ? pairing.direct : pairing.relay;
@@ -515,6 +666,8 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             return;
         }
         enteringEntry = true;
+        hideShell();
+        setStatus("正在连接" + (tryingDirect ? "直连" : " relay") + "…", true);
         cancelLoadTimeout();
         timeoutRunnable = this::onEntryFailed;
         handler.postDelayed(timeoutRunnable, LOAD_TIMEOUT_MS);
@@ -550,12 +703,16 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             try {
                 store.save(restored);
             } catch (PairingStore.StoreException e) {
-                Log.e("AgentHub", "rollback save failed", e);
+                AppLog.record(e, "rollback save failed");
             }
             pairing = restored;
+            AppLog.record("AgentHub", "entry failed; restored previous pairing");
+            setStatus("新配对不可达，已恢复上一份可用配对", true);
             showRestored();
             return;
         }
+        AppLog.record("AgentHub", "entry failed; no previous pairing to restore");
+        setStatus("连接失败", true);
         showError("控制台入口不可达（relay 与直连均失败）。请确认 daemon 已启动、relay 已拨入；必要时重新扫码。", true);
     }
 
@@ -589,40 +746,86 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     }
 
     private void showError(String message, boolean allowRescan) {
-        dismissDialog();
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("连接失败")
-                .setMessage(message)
-                .setCancelable(false)
-                .setPositiveButton("重新扫码", (d, w) -> requestScan())
-                .setNeutralButton("手动输入", (d, w) -> showManualInput(null))
-                .setNegativeButton("退出", (d, w) -> finish());
-        if (!allowRescan) {
-            builder.setPositiveButton("重试", (d, w) -> {
-                tryingDirect = false;
-                triedRelayAfterDirect = false;
-                loadEntry();
-            });
-        }
-        currentDialog = builder.create();
-        currentDialog.show();
-    }
-
-    private void showRestored() {
-        dismissDialog();
-        currentDialog = new AlertDialog.Builder(this)
-                .setTitle("连接失败")
-                .setMessage("新配对不可达，已恢复上一份可用配对。")
-                .setCancelable(false)
-                .setPositiveButton("回到上一配对", (d, w) -> {
+        AppLog.record("AgentHub", "error: " + message);
+        showShell("连接失败", message,
+                allowRescan ? null : "重试",
+                allowRescan ? null : () -> {
                     tryingDirect = false;
                     triedRelayAfterDirect = false;
                     loadEntry();
-                })
-                .setNeutralButton("重新扫码", (d, w) -> requestScan())
-                .setNegativeButton("手动输入", (d, w) -> showManualInput(null))
-                .create();
-        currentDialog.show();
+                });
+    }
+
+    private void showRestored() {
+        showShell("连接失败", "新配对不可达，已恢复上一份可用配对。",
+                "回到上一配对", () -> {
+                    tryingDirect = false;
+                    triedRelayAfterDirect = false;
+                    loadEntry();
+                });
+    }
+
+    // #9: the shell is a native overlay on top of the WebView, so a failed
+    // load never leaves the user staring at the raw Chromium error page.
+    private LinearLayout buildErrorShell() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setBackgroundColor(Color.parseColor("#FA1C1714"));
+        int pad = (int) (28 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad * 2, pad, pad);
+        errorTitle = new TextView(this);
+        errorTitle.setTextSize(22);
+        errorTitle.setTextColor(Color.parseColor("#F3E1C8"));
+        errorMessage = new TextView(this);
+        errorMessage.setTextSize(16);
+        errorMessage.setTextColor(Color.parseColor("#CBBBA6"));
+        errorMessage.setPadding(0, pad / 2, 0, pad);
+        errorPrimary = new Button(this);
+        Button rescan = new Button(this);
+        rescan.setText("重新扫码");
+        rescan.setOnClickListener(v -> requestScan());
+        Button manual = new Button(this);
+        manual.setText("手动输入");
+        manual.setOnClickListener(v -> showManualInput(null));
+        Button logs = new Button(this);
+        logs.setText("导出日志");
+        logs.setOnClickListener(v -> exportLogs());
+        box.addView(errorTitle);
+        box.addView(errorMessage);
+        box.addView(errorPrimary);
+        box.addView(rescan);
+        box.addView(manual);
+        box.addView(logs);
+        return box;
+    }
+
+    private void showShell(String title, String message, String primaryLabel, Runnable primaryAction) {
+        dismissDialog();
+        if (errorShell == null) return;
+        errorTitle.setText(title);
+        errorMessage.setText(message);
+        if (primaryLabel == null || primaryAction == null) {
+            errorPrimary.setVisibility(View.GONE);
+        } else {
+            errorPrimary.setVisibility(View.VISIBLE);
+            errorPrimary.setText(primaryLabel);
+            errorPrimary.setOnClickListener(v -> primaryAction.run());
+        }
+        errorShell.setVisibility(View.VISIBLE);
+    }
+
+    private void hideShell() {
+        if (errorShell != null) errorShell.setVisibility(View.GONE);
+    }
+
+    // #10: native status banner; sticky messages stay until replaced.
+    private void setStatus(String text, boolean sticky) {
+        if (banner == null) return;
+        banner.setText(text);
+        banner.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideStatus);
+        if (!sticky) handler.postDelayed(hideStatus, 2500);
     }
 
     private void showManualInput(String hint) {
@@ -637,7 +840,8 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         currentDialog = new AlertDialog.Builder(this)
                 .setTitle("手动绑定")
                 .setMessage(hint == null
-                        ? "adb shell am start -n com.agenttarmac.console/.MainActivity --es pairing_json '<QR JSON>'"
+                        ? "adb shell am start -n " + getPackageName()
+                                + "/.MainActivity --es pairing_json '<QR JSON>'"
                         : hint)
                 .setView(box)
                 .setCancelable(false)

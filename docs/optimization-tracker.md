@@ -37,13 +37,13 @@
 | 6 | Cookie 会话 / CLI 登录 | P1 | 完成 | HttpOnly SameSite=Strict cookie（login/refresh/pair 下发，logout 清除，bearerToken 回退）；TestCookieSessionAuth |
 | 7 | OpenAPI 接口描述 | P2 | 待办 | — |
 | 8 | 无效 QR 不覆盖好配对 | P0 | 完成 | MainActivity.pendingRollback + failEntry/showRestored + onBoundEntry URL 守卫 + 4xx 也判失败；荣耀真机注入死入口 QR → 弹「已恢复上一份可用配对」→ 回到上一配对 → 冷启动仍落在好配对 |
-| 9 | WebView 应用内错误壳 | P0 | 待办 | — |
-| 10 | 重连状态可视化 | P1 | 待办 | — |
-| 11 | 手动绑定宽容解析 + 字段级校验 | P1 | 待办 | — |
-| 12 | 手机端日志导出 | P1 | 待办 | — |
-| 13 | 明确的测试入口（intent） | P1 | 待办 | — |
+| 9 | WebView 应用内错误壳 | P0 | 完成 | 原生 errorShell 覆盖 WebView（标题/消息/重新扫码/手动输入/导出日志）；真机截图为壳而非 Chromium 错误页 |
+| 10 | 重连状态可视化 | P1 | 完成 | 顶部 banner：正在连接 relay/直连、已连接 <version>、回到前台唤醒、连接失败、已恢复上一配对 |
+| 11 | 手动绑定宽容解析 + 字段级校验 | P1 | 完成 | PairingText.normalize（BOM/markdown 围栏/引号/前后散文）+ PairingQR 字段级报错（v/hubID/secret/entry/URL 合法性）；PairingTextTest（7 例）；真机注入「散文+缺 secret」「纯 URL」均显示精确原因 |
+| 12 | 手机端日志导出 | P1 | 完成 | AppLog 环形缓冲（800 行，含版本/机型头）+ ACTION_SEND 分享；真机弹出分享面板（app=0.2.1-debug） |
+| 13 | 明确的测试入口（intent） | P1 | 完成 | `--es debug_action scan|manual|export_logs|state`（另沿用 pairing_json/bootstrap_code）；真机 `state` 返回运行状态对话框；`debug_action` 在 onNewIntent 同样生效 |
 | 14 | pairing secret 加密落盘 | P2 | 已撤销（已实现） | Android `PairingStore.java` 用 Android Keystore AES-GCM 加密 secret；桌面壳 `desktop/main.js` 用 `safeStorage`（Windows DPAPI）；PC 端 `pairing.json` 只存 SHA-256 hash，无可逆明文 |
-| 15 | Android debug flavor | P2 | 进行中 | `gradle :app:assembleDebug` 可构建（默认 debug buildType）；debug 专属入口（扫码/手动输入）待 S4 |
+| 15 | Android debug flavor | P2 | 完成 | debug buildType：applicationIdSuffix `.debug` + versionNameSuffix `-debug`（与 release 并存安装）；debug 专属菜单（点/长按 banner：扫码/手动输入/导出日志/运行状态）；真机验证 |
 | 16 | 空集合形状统一 | P1 | 完成 | /api/tasks 空时返回 []；TestTaskListEmptyIsArray |
 | 17 | agents 实例标识真实化 | P1 | 待办 | — |
 | 18 | 错误信息带上下文/hint | P1 | 进行中 | 401 带 code+hint（writeErrorH）；控制台本地化展示待 S5 |
@@ -63,4 +63,6 @@ ts	phase	decision	why	evidence	result
 2026-12-23T23:40	baseline	先提交本会话已验证工作为基线	分项提交需要干净工作树	git log -4 (16d4db2..d87ebab)	done
 2026-12-23T23:58	S3	#8 由「先探活再写盘」改为「先写盘 + 失败回滚」	探活需要知道入口是否可达但「HTTP 200 却不是控制台页」只有加载后才知道；回滚能覆盖 4xx/不可达/假页面三类失败，且不增加一次额外请求	MainActivity.bindAndLoad/failEntry/checkConsoleVersion	done
 2026-12-24T00:05	S3	#14 撤销：加密落盘已存在	手机端 Keystore AES-GCM、桌面端 DPAPI、PC 端仅存 hash，再加密无收益	PairingStore.java、desktop/main.js:139-167	pairing.json 内容为 hash
+2026-12-24T00:15	S4	#11 归一化与 JSON 解析拆成两个类	JVM 单测没有 org.json 实现（离线缓存缺失），PairingText 无依赖可纯测；字段级校验留在 PairingQR 由真机 intent 注入验证	PairingTextTest 7 例通过；真机截图
+2026-12-24T00:19	S4	#15 debug 后缀而非独立 flavor	`applicationIdSuffix=.debug` 已能让 debug 与 release 并存，且不新增 dimension	adb dumpsys 两个包同时存在（真机桌面两个图标）
 ```

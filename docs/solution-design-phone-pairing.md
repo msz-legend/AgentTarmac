@@ -98,7 +98,7 @@ WSStreamMsg = { id:string, kind:"ws_open"|"ws_frame"|"ws_close",
 
 ### 4.1 已知限制（真机验证确认，非缺陷）
 
-- **双 daemon 同 data 目录互踢**：两个 daemon 进程指向同一 data 目录、用同一 hubID 先后拨入 relay 时，relay 按同 ID 替换连接，后者顶掉前者，两者周期性重拨形成连接震荡（V3 真机复现）。标准部署单 daemon 单 data 目录不受影响；多实例需各自 data 目录（hubID 随 `identity.json` 天然不同）。
+- **双 daemon 同 data 目录互踢**：两个 daemon 进程指向同一 data 目录、用同一 hubID 先后拨入 relay 时，relay 按同 ID 替换连接，后者顶掉前者，两者周期性重拨形成连接震荡（V3 真机复现）。标准部署单 daemon 单 data 目录不受影响；多实例需各自 data 目录（hubID 随 `identity.json` 天然不同）。若为了模拟迁移而各用独立 data 目录、却复制了同一份 `identity.json`，两实例仍共用同一 hubID，relay 会按设计替换旧 hub 连接——这不是隔离的多实例。
 
 ## 5. Blast radius / rollout
 
@@ -140,11 +140,19 @@ WSStreamMsg = { id:string, kind:"ws_open"|"ws_frame"|"ws_close",
 - 真机验证回填（Honor YXDBB20902201027 + OPPO，relay 本地 `127.0.0.1:18888` insecure，adb reverse）：
   - **V1 通过**（双机）：注入 QR → 无输码自动 pair → 态势页 4 Agent 类型。
   - **V2 通过**（双机）：杀 app 重启无 QR → token 持久化 → 直接恢复控制台。
-  - **V3 关闭（环境限制，见 4.1）**：双 daemon 同 data 目录互踢为测试环境构造；标准单 daemon 场景正常。
+  - **V3 关闭（环境限制，见 4.1）**：双 daemon 同 data 目录互踢为测试环境构造；标准单 daemon 场景正常。（2026-12-23 按独立 data 目录模拟迁移复测后改判，见末条。）
   - **V4 通过**：`/acp/frame` 注入 `session/request_permission`（app 在后台期间）→ 顶栏/态势卡/放行台红点实时「待放行 1」，roster 出现会话（证据 `v4-final-b.png`）。此前失败的根因是 relay WS 隧道丢 `RawQuery`（query-token 到不了 daemon → 401），`bc45327` 已修（`reqMsg.Query` 透传 + `serveWS` 拼 `?req.Query`，`relay_ws_test.go` 覆盖）。
   - **V5 通过**：停 relay → 自动降级直连 → 自动 pair 成功。
   - **V6 通过**（`54d31e5`）：坏 secret → 弹层仅一行「自动配对失败： invalid pairing secret」（此前 `showPairNotice` 委托 `showAuth` 导致 `#authError`+`#pairState` 同消息两行）；好 secret → 直入态势页。
   - **V7（会话持久化）通过**（`0f1c21e`）：consoleSession 落盘 `<data>/console-sessions.json`（仅 token SHA-256，tmp+rename 原子写 0600）——daemon 重启后手机凭持久化会话直接恢复，未发生 re-pair（会话数不变）；坏文件降级空启动、过期条目不复活（单测 3 条 + `go test ./...` 全绿）。
 - 收敛清理：测试进程（relay/daemon）与残留（`data-verify/`、`data-conv/`、注入 JSON、临时日志、`.ah-token`）已删除；保留 4 张验收截图（`v4-final-b.png`、`v6-retest-b.png`、`v6-retest-c.png`、`v7-restart-b.png`）。
 - OPPO 复测轮（PKB110，2026-12-22 10:18–10:35，relay 本地 + adb reverse）：V1 注入 QR 自动配对（`oppo-v1.png`）、V2 杀 app 重启恢复（`oppo-v2.png`）、V7 daemon+app 双重启免 re-pair（会话数保持 1，`oppo-v7.png`）、V4 **全链路**通过——后台注入 → 放行台实时出现卡片（medium，四决策按钮）→ 点「放行一次」→ 队列清空 + 服务端 `outcome=approved`（`oppo-v4-approved.png`、`oppo-v4-approved.png` 前置 `oppo-v4-desk.png`）。至此 V1/V2/V4/V7 在 Honor 与 OPPO 双机型均通过。
-- 弹出通知轮（OPPO，2026-12-22 12:16–12:29）：系统通知链路真机闭环通过——后台注入 → heads-up 横幅「待放行 · Bash / medium · npm install」（字段由适配器按 ACP 规范从 `toolCall.title`/`ClassifyRisk`/`CommandPattern` 归一化，`internal/acpclient/adapter.go:932-945`）；通知栏分组展示；点横幅 → `EXTRA_OPEN_DESK` 直达放行台；resolve → `cancelApproval` 撤除通知（dumpsys 确认）。前置条件：`POST_NOTIFICATIONS` 运行时授权（否则静默丢弃）。同时修复后台 WS 假死（R6-F2，`1de82f3`）：ColorOS 静默掐断后台 WebView 的 TCP，半开连接不触发 `onclose` → 页面暴露 `__agenthubWake()`（断开假死 socket → 带 `lastSeq` 重连 → 全量刷新），`MainActivity.onResume()` 每次回前台调用。证据：`notify-banner-final.png`、`tap-desk2.png`（保留）。
+- 弹出通知轮（OPPO，2026-12-22 12:16–12:29）：系统通知链路真机闭环通过——后台注入 → heads-up 横幅「待放行 · Bash / medium · npm install」（字段由适配器按 ACP 规范从 `toolCall.title`/`ClassifyRisk`/`CommandPattern` 归一化，`internal/acpclient/adapter.go:932-945`）；通知栏分组展示；点横幅 → `EXTRA_OPEN_DESK` 直达放行台；resolve → `cancelApproval` 撤除通知（dumpsys 确认）。前置条件：`POST_NOTIFICATIONS` 运行时授权（否则静默丢弃）。同时修复后台 WS 假死（R6-F2，`1de82f3`）：ColorOS 静默掐断后台 WebView 的 TCP，半开连接不触发 `onclose` → 页面暴露 `__agenthubWake()`（断开假死 socket → 带 `lastSeq` 重连 → 全量刷新），`MainActivity.onResume()` 每次回前台调用。证据：`notify-banner-final.png`、`tap-desk2.png`（保留）。（2026-12-23 同机型回前台复测未通过，见末条。）
+- 扫码页重做（2026-12-23，Honor KKG-AN00 / Android 10 真机）：以 `QrScannerActivity` + `ScanOverlayView` 替换 `zxing-android-embedded` 自带扫码页，只保留 `zxing:core` 并新增 `QrDecoder` / `GalleryQrDecoder`。新的暖炭底色 + 琥珀取景框/扫描线页支持竖横屏、后置相机连续预览、相册选二维码（系统 `PickVisualMedia`，无需存储权限）及手动输入入口；旧 `ScanContract` 结果契约改为「`EXTRA_SCAN_CONTENT` / `RESULT_DECODE_FAILED` / `RESULT_MANUAL_INPUT` / `RESULT_CANCELED`」，相机和相册解码后仍汇入 `MainActivity` 原 `PairingQR.parse` → 存储 → 加载 console 链路，`--es pairing_json` 兜底不变。真机首测暴露并修复 Android 10 `TextureView` 不支持 XML `android:background`（`InflateException` → `UnsupportedOperationException`）的启动崩溃。验证：`gradle testReleaseUnitTest assembleRelease --offline --rerun-tasks` 成功，`QrDecoderTest` 10/10；release APK `2764800` 字节，SHA-256 `7A3757CE96FB211F1BABE857C9BC927A95616568E623F136AC95B47652D28861`。Honor 真机通过：相册选有效码 → console 自动加载、杀进程重启免重扫、非法码/非二维码/拒相机权限的失败反馈、竖横屏扫码页布局、手动输入打开、最终 APK 更新安装并再次相册绑定通过（app 保持已配对）。未现场验证：实物二维码在相机实时预览帧中的解码与实物扫码（真机仅验证相机成功打开采集、预览页与布局/旋转行为）；相机帧旋转由纯 Java 单测覆盖，未用实物裁剪验证。
+- 真机补测轮（2026-12-23，Honor KKG-AN00 / Android 10；本地 relay `127.0.0.1:18950` + adb reverse，干净 data 目录）：
+  - **实时相机扫码通过**：PC 屏幕显示有效配对二维码，由后置相机实时预览帧（非相册注入）识别 → 扫码页自动关闭 → 进入控制台并载入 6 类 Agent → daemon 的 `console-sessions.json` 新增会话。首次现场验证了「相机取景 → 解码 → 自动配对」整链路；仍未验证打印纸质码及旋转/倾斜/反光/低光。证据 `live-scan-honor.png`、`live-scan-bound-honor.png`。
+  - 环境备注：`pm clear` 后只做 `pm grant android.permission.CAMERA` 时，`appops get` 仍为 `CAMERA: ignore`，扫码页提示「相机不可用」；补 `adb shell appops set --uid com.agenttarmac.console CAMERA allow` 后预览正常（1280×720）。这是测试机权限状态复位，不是应用缺陷；清数据后复测扫码需重设。
+  - **V3 复测（改判：整体不通过）**：复制同一 `identity.json`（同 hubID）、独立 `data2` 目录、新端口起 daemon2，停 daemon1。relay 日志确认 07:31:28 同 hubID 的新连接顶替旧 hub。手机未重扫：先在旧画面停住（超过 23s 无自动恢复），点一次「会话」触发请求后 07:33:35 **自动重配成功**（`data2/console-sessions.json` 新增手机会话）并重新取数；但 **WS 未跟随恢复**，底部仍是「已断开」，实时推送不可用；force-stop 冷启动后才显示「已连接」。结论：「免重扫自动重配」已证，但「透明无感跟随 + 实时连接延续」未达成，不能算 V3 通过。本轮切换时无活跃会话/审批，lastSeq 补帧未验证。
+  - **冷启动恢复通过**：force-stop 后从桌面启动 → 控制台恢复「已连接」且 6 类 Agent 数据正常（`v3-coldstart-honor.png`）。
+  - **新发现（R6-F2 回前台复测未过）**：在已连接状态 HOME 后台，再用 launcher intent 回前台（`monkey -p com.agenttarmac.console -c android.intent.category.LAUNCHER 1`；dumpsys 仅同一 `MainActivity` ActivityRecord、同进程、同 pid），页面重载（logcat `StopAllLoaders` / `Document loader DetachFromFrame`），但底部停在「连接中…」>90s 不恢复，且无 `AgentHub` 版本自愈日志；多次复现，仍需 force-stop 冷启动。根因待查，**不要把回前台当恢复手段**。证据 `wake-stuck-honor.png` + UI dump。
+  - 仍未现场验证：打印纸质二维码；二维码旋转 90°/180°/270°、倾斜、反光、低光；跨物理机（本轮两个 daemon 同机）；长时间多实例并行；V3 切换时在途操作/审批的 lastSeq 连续性。

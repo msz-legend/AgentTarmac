@@ -1391,21 +1391,32 @@ async function tryAutoPair(){
     const secret = pairSecret();
     if (!secret) return {ok:false, reason:"no_secret"};
     let r, body = {};
+    // Boot runs through this fetch before any UI exists; a frozen network
+    // stack must not hang it forever (R6-F2). Abort surfaces as the
+    // {reason:"network"} failure below.
+    const pairCtl = new AbortController();
+    const pairTo = setTimeout(() => pairCtl.abort(), 15000);
     try {
       r = await fetch(BASE + "/api/auth/pair", {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({secret})
+        body:JSON.stringify({secret}), signal: pairCtl.signal
       });
       try { body = await r.json() || {}; } catch(e){}
     } catch(e){
       return {ok:false, reason:"network", message:"自动配对失败：" + (e && e.message ? e.message : "网络错误")};
-    }
+    } finally { clearTimeout(pairTo); }
     if (!r.ok){
       if (body.code === "rebound") return {ok:false, reason:"rebound"};
       return {ok:false, reason:"http", message:pairFailureMessage(body.code || "", body.error || String(r.status))};
     }
     if (!body.token) return {ok:false, reason:"http", message:"自动配对失败：服务端未返回 token"};
     storeSession(body.token);
+    // V3/R6-F2: every re-pair caller (api() 401 path, WS handshake-failure
+    // path) has already dropped the console socket before pairing. Reconnect
+    // here or the UI recovers HTTP but sits on 「已断开」 WS forever — the
+    // exact V3 retest symptom after the manual tap triggered a re-pair.
+    wsRetry = 0;
+    try { connect(); } catch(e){}
     return {ok:true, token:body.token};
   })();
   try { return await pairPromise; }
@@ -1418,7 +1429,17 @@ async function api(path, opts, allowPairRetry){
   o.headers["Authorization"] = "Bearer " + TOKEN;
   if (o.idempotencyKey) o.headers["Idempotency-Key"] = o.idempotencyKey;
   if (opts && opts.body && !o.headers["Content-Type"]) o.headers["Content-Type"] = "application/json";
-  const r = await fetch(BASE + path, o);
+  // R6-F2: a vendor-frozen network stack after backgrounding can leave fetch
+  // hanging indefinitely — initialLoad's awaits then never resolve,
+  // startConsole()/connect() never run, and the page sticks at 「连接中…」
+  // with no socket to recover. Bound every API call; the failure path
+  // (toast + continue) already exists in the callers.
+  const apiCtl = new AbortController();
+  const apiTo = setTimeout(() => apiCtl.abort(), 15000);
+  let r;
+  try {
+    r = await fetch(BASE + path, Object.assign({}, o, {signal: o.signal || apiCtl.signal}));
+  } finally { clearTimeout(apiTo); }
   // A phone client recovers a revoked daemon session with its long-lived
   // pairing secret; desktop clients keep the existing bootstrap-code flow.
   // The allowPairRetry flag bounds recovery to one retry per API call.
@@ -1659,6 +1680,8 @@ async function downloadExport(sessionId, format){
 
 /* ---------- ws ---------- */
 let ws = null, wsRetry = 0;
+// Cooldown for the WS-triggered re-pair path (see connect().onclose, V3).
+let lastWsPairAt = 0;
 // dropConsoleSocket tears down a stale authenticated socket when the browser
 // session is revoked or expires. Without this the old socket keeps receiving
 // private events even after the UI has returned to the login overlay.
@@ -1680,9 +1703,23 @@ window.__agenthubWake = function(){
   S.wsReconnectPending = S.wsEverConnected;
   connect();
   try {
-    refreshApprovals(); refreshSessions(); refreshTasks(); loadEventHistory(true);
+    rebuildLedger(); refreshApprovals(); refreshTasks(); loadEventHistory(true);
   } catch(e){}
 };
+// R6-F2 companion for the cases where the page SURVIVES backgrounding (no
+// WebView reload, so onResume's native wake may land on a healthy-looking
+// but dead socket, and browsers/desktop have no native wake at all): when
+// the tab becomes visible again and the socket is gone or closing, rebuild
+// it immediately instead of waiting out the backoff timer.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !TOKEN) return;
+  if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+    ws = null; wsRetry = 0;
+    S.wsReconnectPending = S.wsEverConnected;
+    connect();
+    try { rebuildLedger(); refreshApprovals(); loadEventHistory(true); } catch(e){}
+  }
+});
 function connect(){
   if (!TOKEN) return;
   const url = BASE ? ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + BASE + "/ws") : (BOOT.addr || ("ws://" + location.host + "/ws"));
@@ -1691,19 +1728,56 @@ function connect(){
   const sep = url.includes("?") ? "&" : "?";
   const socket = new WebSocket(url + sep + "token=" + encodeURIComponent(TOKEN) + "&lastSeq=" + encodeURIComponent(String(S.wsSeq || 0)));
   ws = socket;
+  let gotHello = false;
+  // R6-F2 watchdog: a handshake stuck in CONNECTING (vendor-frozen network
+  // stack after backgrounding, dead relay tunnel) never fires onclose, and
+  // the readyState guard above treats CONNECTING as healthy — the page sits
+  // at 「连接中…」 forever. If no hello arrives within 12s of dialing, force
+  // the socket down; onclose then schedules a normal backoff reconnect.
+  const watchdog = setTimeout(() => { if (ws === socket && !gotHello) { try { socket.close(); } catch(e){} } }, 12000);
+  const scheduleReconnect = () => { if (!wsReconnectScheduled) { wsReconnectScheduled = true; setTimeout(() => { wsReconnectScheduled = false; connect(); }, Math.min(8000, 500 * (++wsRetry))); } };
   socket.onopen = () => { wsRetry = 0; wsReconnectScheduled = false; S.wsReconnectPending = wasReconnect; setConn(true); };
-  socket.onclose = () => { if (ws !== socket) return; setConn(false); if (S.wsEverConnected) S.wsReconnectPending = true; if (!wsReconnectScheduled) { wsReconnectScheduled = true; setTimeout(() => { wsReconnectScheduled = false; connect(); }, Math.min(8000, 500 * (++wsRetry))); } };
+  socket.onclose = () => {
+    if (ws !== socket) return;
+    clearTimeout(watchdog);
+    setConn(false);
+    if (S.wsEverConnected) S.wsReconnectPending = true;
+    // V3: a daemon switch (same hubID, fresh instance) invalidates the
+    // console token. HTTP recovers via api()'s 401→re-pair, but the WS used
+    // to retry the dead token forever. If the socket died before hello and a
+    // pairing secret exists, re-pair first — tryAutoPair reconnects on
+    // success. The 10s cooldown keeps a down daemon from turning every
+    // backoff cycle into a pair storm.
+    if (!gotHello && pairSecret() && Date.now() - lastWsPairAt > 10000) {
+      lastWsPairAt = Date.now();
+      tryAutoPair().then(res => {
+        if (res.reason === "rebound") { handleRebind(); return; }
+        if (!res.ok) scheduleReconnect(); // ok path: tryAutoPair re-connected
+      });
+      return;
+    }
+    scheduleReconnect();
+  };
   socket.onerror = () => { socket.close(); };
   socket.onmessage = ev => {
     if (ws !== socket) return;
     let m; try { m = JSON.parse(ev.data); } catch(e){ return; }
     if (m && Number.isFinite(Number(m.seq))) S.wsSeq = Math.max(S.wsSeq, Number(m.seq));
     if (m && m.type === "hello") {
+      gotHello = true; clearTimeout(watchdog);
       setConn(true);
+      // A daemon switch/restart presents a fresh event ring whose watermark
+      // can be BELOW our lastSeq (V3: stale-high lastSeq made the new daemon
+      // replay nothing). Rebase so the next reconnect replays correctly.
+      const cur = Number(m.current_seq != null ? m.current_seq : m.seq);
+      if (Number.isFinite(cur) && cur >= 0 && cur < S.wsSeq) S.wsSeq = cur;
       const reconnect = S.wsReconnectPending;
       S.wsReconnectPending = false; S.wsEverConnected = true;
       if (reconnect) {
-        refreshRules(); refreshApprovalMemory(); refreshApprovals(); refreshTasks(); refreshSessions();
+        // Full ledger rebuild first (pending/events/sessions/rules + render):
+        // a daemon switch must not leave the old instance's 待放行 on screen.
+        rebuildLedger();
+        refreshApprovalMemory(); refreshApprovals(); refreshTasks();
         refreshAgentConfigs(); // O1: 已连接/未连接 pill tracks the live bridge
         loadEventHistory(true);
       } else { refreshRules(); refreshApprovalMemory(); refreshApprovals(); }
@@ -3970,12 +4044,21 @@ function startConsole(){
   if (!S.renewTimer) restartRenewalTimer();
 }
 
-async function initialLoad(){
+// Authoritative ledger rebuild: events/sessions/agents/rules from REST, then
+// pending + clarifications rebuilt from the ring + SQLite, then a full render.
+// Shared by first paint AND WS reconnect: a daemon switch must not leave the
+// previous instance's pending approvals or events on screen (V3b: the reconnect
+// refresh only re-fetched sessions, so a stale 待放行 badge survived because
+// S.pending is rebuilt exclusively here).
+async function rebuildLedger(){
   try {
     const [ev, se, ag, ru] = await Promise.all([
       api("/api/events"), api("/api/sessions"), api("/api/agents"), api("/api/rules")
     ]);
     S.events = (ev.events || []);
+    // Rebuild the dedupe ledger from the new ring too: keys from a previous
+    // instance must not suppress this one's live events on an id collision.
+    S.seenEventKeys = new Set();
     for (const e of S.events) {
       e._ts = Date.parse(e.ts) || Date.now();
       const key = eventDedupeKey(e);
@@ -4073,7 +4156,12 @@ async function initialLoad(){
     }
     if (S.clarifications.size) S.selectedClarification = [...S.clarifications.keys()][0];
     if (S.pending.size && !S.selected) S.selected = [...S.pending.keys()][0];
+    renderAll();
   } catch(e){ toast(friendlyError(e)); }
+}
+
+async function initialLoad(){
+  await rebuildLedger();
 
   /* ---------- 最近工作目录记忆 ---------- */
   try {

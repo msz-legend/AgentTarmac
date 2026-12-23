@@ -1,8 +1,8 @@
 # Solution Design · 全 Agent 会话事件提示与手机操作闭环
 
 - 日期：2026-12-22
-- 基线：`HEAD`（工作区无跟踪改动，PRD v0.4 已落盘）
-- 目标：按 `docs/PRD-external-session-governance.md` v0.4 实现
+- 基线：`HEAD`（工作区无跟踪改动，PRD v0.4 已落盘，现归档于 `docs/archive/PRD-external-session-governance-v0.4.md`）
+- 目标：按 `docs/archive/PRD-external-session-governance-v0.4.md` v0.4 实现（已被 v0.5.1 取代）
 - 流程：vibe-dev-pipeline（Gate1 边界卡片 → Gate2 本文档 → Build → Gate3 冻结 → Self-test → Verify）
 - 状态：**v1（切片 A/B/C 已实现；本轮追加 PRD v0.5 走查优化 O1-O7，见 §8）**
 

@@ -447,28 +447,75 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 
 ---
 
-## 9. 自动化覆盖映射（现有 Go 测试 ↔ TC）
+## 9. 自动化覆盖映射（现有测试 ↔ TC）
 
-> 执行 `go test ./...` 即回归；下表保证 L0 不漏测关键路径，也是新增用例的落位指引。
+> 执行 `go test ./...`（或 `scripts/dev.ps1 test`）即回归。状态：✅ 已自动化｜◐ 部分自动化｜✗ 仅手工/实机。
+> 手机端另有 `gradle :app:testDebugUnitTest`（`PairingTextTest` 8 例、`QrDecoderTest` 10 例）与
+> `node qa/fake-phone.mjs pair <hubUrl> <apiToken> [--rebind]`（无真机跑通配对/取会话/重绑/旧 secret 401 全链路）。
 
-| 测试文件 | 现有用例主题 | 覆盖 TC |
-|---|---|---|
-| `internal/acpclient/adapter_test.go`（9） | 门控顺序、四选项、两步确认、记忆隔离、审计 | TC-F3-001~007/010~012/101~104/401~403 |
-| `internal/acpclient/codex_adapter_test.go`（3） | kind 注册、apply_patch/shell 分类、入站 request_permission | TC-F3-105、TC-F1-003 |
-| `internal/acpclient/db_test.go`（8） | 建表/迁移/CRUD | TC-DATA-001/002 |
-| `internal/acpclient/db_extra_test.go`（4） | purge 级联、导出 bundle、记忆撤销、通知去重 | TC-DATA-004/006、TC-F3-402、TC-F9-009 |
-| `internal/acpclient/risk_test.go`（2） | 风险分级口径 | TC-F3-105 |
-| `internal/rules/rules_test.go` | glob/具体度/session 失效 | TC-F3-201~208 |
-| `internal/connector/connector_test.go` + `ws_test.go` | spawn/passthrough、能力缺失报错、hub 注册、prompt 完成 | E2E-01、TC-F1-002 |
-| `internal/runner/runner_test.go`（3） | 命令构造（--resume/cwd）、单飞、stream 映射 | TC-F7-003~006 |
-| `internal/server/server_test.go`（5） | 鉴权、路由、帧分发 | TC-SEC-001/002 |
-| `internal/server/hook_test.go`（2） | intake 阻塞判决、deny+note | TC-F3-301/302/401 |
-| `internal/server/console_test.go`（3） | 数据端点、两步确认服务端语义 | TC-F3-010~012 |
-| `internal/server/m2_test.go`（7） | 记忆撤销等 M2 面 | TC-F3-402 等 |
-| `internal/tasks/tasks_test.go`（2） | 全生命周期+暂停阻塞 | TC-F6-001~009 |
-| `internal/relay/relay_test.go`（1） | 端到端+401 透传+离线 502 | TC-F5-002~004 |
+| 测试文件（用例数） | 现有用例主题 | 覆盖 TC | 状态 |
+|---|---|---|---|
+| `internal/acpclient/adapter_test.go`（10） | 门控顺序、四选项、两步确认、记忆隔离、审计 | TC-F3-001~007/010~012/101~104/401~403 | ✅ |
+| `internal/acpclient/codex_adapter_test.go`（3） | kind 注册、apply_patch/shell 分类、入站 request_permission | TC-F3-105、TC-F1-003 | ✅ |
+| `internal/acpclient/answer_test.go`（2） | 澄清问答解析 | TC-F3-010 | ✅ |
+| `internal/acpclient/context_test.go`（3） | 上下文压缩/摘要 | TC-F7-010 | ✅ |
+| `internal/acpclient/db_test.go`（9） | 建表/迁移/CRUD | TC-DATA-001/002 | ✅ |
+| `internal/acpclient/db_extra_test.go`（4） | purge 级联、导出 bundle、记忆撤销、通知去重 | TC-DATA-004/006、TC-F3-402、TC-F9-009 | ✅ |
+| `internal/acpclient/risk_test.go`（2） | 风险分级口径 | TC-F3-105 | ✅ |
+| `internal/buildinfo/buildinfo_test.go`（1） | 版本/提交号标识（`-dev` 后缀） | SMK-01 | ✅ |
+| `internal/rules/rules_test.go`（4） | glob/具体度/session 失效 | TC-F3-201~208 | ✅ |
+| `internal/connector/connector_test.go`（2）+ `flatten_test.go`（2）+ `ws_test.go`（1） | spawn/passthrough、能力缺失报错、hub 注册、prompt 完成 | E2E-01、TC-F1-002 | ✅ |
+| `internal/pty/pty_test.go`（1） | PTY 起停 | TC-F8-003 | ◐ |
+| `internal/runner/runner_test.go`（3） | 命令构造（--resume/cwd）、单飞、stream 映射 | TC-F7-003~006 | ✅ |
+| `internal/relay/relay_test.go`（1）+ `relay_ws_test.go`（5） | 端到端+401 透传+离线 502、WS 转发 | TC-F5-002~004 | ✅ |
+| `internal/server/server_test.go`（5） | 鉴权、路由、帧分发 | TC-SEC-001/002 | ✅ |
+| `internal/server/hook_test.go`（2） | intake 阻塞判决、deny+note | TC-F3-301/302/401 | ✅ |
+| `internal/server/console_test.go`（4） | 数据端点、两步确认服务端语义 | TC-F3-010~012 | ✅ |
+| `internal/server/m2_test.go`（7） | 记忆撤销等 M2 面 | TC-F3-402 等 | ✅ |
+| `internal/server/pairing_test.go`（6） | 配对 secret 跨重启复用、重绑 401 rebound、QR 直连入口回写 Host | TC-F5-001~004 | ✅（#21/#23 补） |
+| `internal/server/relay_pairing_e2e_test.go`（1） | 经 relay：扫码→配对→会话→重绑→旧 secret 401→新 secret | E2E-03 | ✅（#21 新增） |
+| `internal/server/console_auth_test.go`（3） | 控制台鉴权、cookie 会话 | TC-SEC-001 | ✅ |
+| `internal/server/console_persist_test.go`（3） | 会话/设置持久化 | TC-F7-001 | ◐ |
+| `internal/server/console_assets_test.go`（2） | 控制台 css/js 拆分、dev 模式磁盘热更新 | TC-UI-001 | ✅（#1 新增） |
+| `internal/server/optimization_test.go`（6） | tasks 空集合为 `[]`、401 带 code+hint、/healthz 构建身份、`-dev` 复用 bootstrap、rebind 幂等、cookie 鉴权 | SMK-03、TC-SEC-001、TC-F5-004 | ✅（#16/#18/#19 新增） |
+| `internal/server/instance_test.go`（1） | agent 归属携带真实 hubID | TC-F2-001 | ✅（#17 新增） |
+| `internal/server/openapi_test.go`（1） | 路由表 ↔ `web/openapi.json` 零漂移 | 新增 API 契约项 | ✅（#7 新增） |
+| `internal/server/backend_api_test.go`（4） | 后端 HTTP API | TC-F2-002 | ✅ |
+| `internal/server/clarification_events_test.go`（5） | 澄清事件落库/回放 | TC-EV-001 | ✅ |
+| `internal/server/continue_test.go`（4） | 续跑/继续 | TC-F7-004 | ✅ |
+| `internal/server/liveness_test.go`（1） | 假活检测 | TC-F4-001 | ✅ |
+| `internal/server/restart_idempotency_test.go`（3） | 重启幂等/恢复语义 | TC-REL-001 | ✅ |
+| `internal/server/wecom_aibot_test.go`（7） | 企业微信机器人收发 | TC-F9-004 | ✅ |
+| `cmd/agenthubd/main_test.go`（2） | 启动参数/令牌落盘 | SMK-03 | ✅ |
+| `internal/tasks/tasks_test.go`（6）+ `acp_task_test.go`（4） | 全生命周期+暂停阻塞、ACP 任务 | TC-F6-001~009 | ✅ |
 
-**缺口（需按 §7 补自动化/脚本）**：TC-F9-003/006/007（通知策略矩阵、410、静默期——部分在包内未系统化）、TC-F6-011（适配器缺失拒绝派发——`resolveAgentBinary` 已有 Go 单测，脚本化断言见 qa_queue_e2e）、TC-REL-002（孤儿回收已有 recoverOrphans 但无专项断言用例名）、TC-SEC-001 全端点遍历、TC-EV-001 信封字段断言脚本化、TC-PERF-003 环上限。
+### 9.1 逐节自动化现状（按 §7 用例表的「类型」列统计）
+
+| §7 小节 | 用例行 | 自动 | 脚本 | 手工 | 实机 | 现状 |
+|---|---|---|---|---|---|---|
+| 7.0 冒烟 | 9 | 2 | 4 | 1 | 0 | ◐ SMK-03/05/06/07 仍需脚本化；SMK-04 控制台可开=手工 |
+| 7.1.1 四选项语义 | 9 | 6 | 0 | 0 | 1 | ◐ TC-F3-006 hook exit 2 需实机 |
+| 7.1.2 两步确认 | 7 | 3 | 0 | 2 | 0 | ◐ 控制台点击为手工 |
+| 7.1.3 门控顺序 | 7 | 5 | 0 | 0 | 0 | ✅ |
+| 7.1.4 规则引擎 | 10 | 8 | 0 | 0 | 0 | ✅ |
+| 7.1.5 hook 通道 | 15 | 0 | 3 | 0 | 10 | ✗ 依赖真实 CC/Codex CLI（见 §10） |
+| 7.1.6 审计留痕 | 5 | 2 | 1 | 0 | 0 | ◐ |
+| 7.2 任务队列 | 19 | 14 | 1 | 1 | 1 | ◐ |
+| 7.3 会话复用 | 11 | 6 | 2 | 0 | 1 | ◐ |
+| 7.4 会话视图/终端 | 8 | 1 | 2 | 2 | 1 | ✗ 内嵌终端受 §10 阻塞 |
+| 7.5 通知 | 17 | 7 | 3 | 3 | 2 | ◐ SW 推送实机不可测（§10） |
+| 7.6 状态机/告警 | 6 | 2 | 1 | 0 | 1 | ◐ |
+| 7.7 发现接入 | 8 | 3 | 2 | 1 | 0 | ◐ |
+| 7.8 多端一致+中继 | 15 | 8 | 3 | 1 | 1 | ◐ E2E-03 配对段已自动化 |
+| 7.9 事件契约 | 8 | 4 | 2 | 0 | 0 | ◐ |
+| 7.10 安全专项 | 10 | 5 | 3 | 0 | 0 | ◐ |
+| 7.11 数据保留 | 8 | 4 | 2 | 0 | 0 | ◐ |
+| 7.12 Web 控制台 UI | 14 | 0 | 1 | 11 | 0 | ✗ 浏览器交互为手工 |
+| 7.13 可靠性 | 8 | 3 | 2 | 1 | 0 | ◐ `-race` 不可用（§10） |
+| 7.14 性能 | 6 | 1 | 1 | 0 | 2 | ◐ 真机性能需实机 |
+| 7.15 兼容性 | 55 | 2 | 1 | 1 | 2 | ✗ macOS/真机依赖（§10） |
+
+**缺口（需按 §7 补自动化/脚本）**：TC-F9-003/006/007（通知策略矩阵、410、静默期）、TC-F6-011（适配器缺失拒绝派发）、TC-REL-002（孤儿回收专项断言）、TC-SEC-001 全端点遍历、TC-EV-001 信封字段断言脚本化、TC-PERF-003 环上限；7.1.5 hook 实机项与 7.12 控制台点击项仍依赖人工。
 
 ---
 

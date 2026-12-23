@@ -2,7 +2,7 @@
 
 - 版本：v0.5.1（v0.5 走查优化已实现于 `d5637a5`，并完成 2026-12-22 晚荣耀真机验收修订；文末附验收回填与残余项）
 - 日期：2026-12-22
-- 基线：`docs/PRD-external-session-governance.md` v0.4 → v0.5 基于 `958fe4c` + 走查时未提交改动；v0.5.1 基于实现提交 `d5637a5` + 真机验收修复提交
+- 基线：`docs/archive/PRD-external-session-governance-v0.4.md` v0.4 → v0.5 基于 `958fe4c` + 走查时未提交改动；v0.5.1 基于实现提交 `d5637a5` + 真机验收修复提交
 - 术语：全文统一称 **AgentTarmac**；代码中的历史标识符（`agenthubd`、`agenthub-connect`、`AGENTHUB_TOKEN`、`AgentHubBridge`）保留实际名称，不重命名。
 - 判断依据：本文所有"现状"结论均来自实际代码/文档；无法确认处标「待确认」，不臆造已实现能力。
 - 需求原文（v0.5 触发）：「prd按照最新的来做」——以最新 PRD 与最新代码为准，走查点击路线、提出可执行优化点、产出优化后 PRD。

@@ -47,3 +47,6 @@ qa/e2e/.tmp/
 qa/e2e/artifacts/
 
 android/keystore/
+
+# Root-level screenshots belong in docs/assets/screenshots/
+/*.png

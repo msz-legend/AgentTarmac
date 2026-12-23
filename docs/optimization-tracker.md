@@ -46,15 +46,15 @@
 | 15 | Android debug flavor | P2 | 完成 | debug buildType：applicationIdSuffix `.debug` + versionNameSuffix `-debug`（与 release 并存安装）；debug 专属菜单（点/长按 banner：扫码/手动输入/导出日志/运行状态）；真机验证 |
 | 16 | 空集合形状统一 | P1 | 完成 | /api/tasks 空时返回 []；TestTaskListEmptyIsArray |
 | 17 | agents 实例标识真实化 | P1 | 完成 | bridge.InstanceID（SetPairingStore 注入 hubID）+ agentRef/tool_result/task//api/agents/BOOT/JS INSTANCE 全链路替换硬编码 "hub"；TestInstanceIdentityIsHubID |
-| 18 | 错误信息带上下文/hint | P1 | 进行中 | 401 带 code+hint（writeErrorH）；控制台本地化展示待 S5 |
+| 18 | 错误信息带上下文/hint | P1 | 完成 | 服务端 401 带 code+hint（writeErrorH）；控制台 api() 透传 hint，friendlyError 本地化 auth_missing/auth_invalid/rebound 并对未映射错误附加 hint；node 桩测试 5 例 |
 | 19 | rebind 幂等保护 | P2 | 完成 | 路由包 idempotent()；TestRebindIdempotent |
 | 20 | 控制台紧凑模式 | P2 | 完成 | 顶栏 ⇕/⇵ 按钮切换 html[data-density=compact]（CSS 覆盖顶栏/侧栏/卡片/行密度）+ localStorage 持久化 + 重启还原；node 桩测试验证默认/切换/持久化/还原（本环境无浏览器工具，未做真实点击） |
-| 21 | 配对/relay 自动化 E2E | P0 | 待办 | — |
-| 22 | TEST_PLAN 自动化标注 | P1 | 待办 | — |
-| 23 | 无真机可测的 fake 设备 | P1 | 待办 | — |
+| 21 | 配对/relay 自动化 E2E | P0 | 完成 | internal/server/relay_pairing_e2e_test.go：TestRelayPairingEndToEnd（relay httptest + daemon 外拨：扫码→配对→会话→重绑→旧 secret 401 rebound→新 secret），0.10s PASS |
+| 22 | TEST_PLAN 自动化标注 | P1 | 完成 | docs/TEST_PLAN.md §9 全量测试清单（38 个 Go 测试文件 + Android JVM 测试）逐行标注 ✅/◐/✗，新增 §9.1 逐节自动化现状表（按 §7 类型列统计）与缺口清单 |
+| 23 | 无真机可测的 fake 设备 | P1 | 完成 | qa/fake-phone.mjs：复刻 Android normalize + 字段校验，`pair <hubUrl> <apiToken> [--rebind]` 对活 daemon 实跑通过（配对→agents→重绑→旧 secret 401→新 secret）。首次实跑即抓到 secret 长度不一致（daemon 48 hex vs app 硬编码 64）→ 已修为 32-128 偶数位 hex（PairingText.looksLikeSecret + 单测 8 例），真机 debug 包注入真实 QR 配对成功 |
 | 24 | 清理空 `hooks/` | P2 | 已撤销（观察有误） | `hooks/hub-hook.mjs`、`hooks/codex-hook.mjs` 存在且被文档引用 |
-| 25 | 仓库根目录清理 | P0 | 待办 | — |
-| 26 | STATUS.md 单一事实源 + PRD 归档 | P1 | 待办 | — |
+| 25 | 仓库根目录清理 | P0 | 完成 | 16 个根目录截图 `git mv` 到 docs/assets/screenshots/，solution-design-phone-pairing.md 13 处引用同步；.gitignore 追加 `/*.png` |
+| 26 | STATUS.md 单一事实源 + PRD 归档 | P1 | 完成 | 新建 STATUS.md（状态摘要 + 文档地图 + 常用命令）；PRD 迁 docs/archive/PRD-external-session-governance-v0.4.md，v0.5 与 solution-design 的引用已更新 |
 
 ## 决策日志
 
@@ -65,4 +65,6 @@ ts	phase	decision	why	evidence	result
 2026-12-24T00:05	S3	#14 撤销：加密落盘已存在	手机端 Keystore AES-GCM、桌面端 DPAPI、PC 端仅存 hash，再加密无收益	PairingStore.java、desktop/main.js:139-167	pairing.json 内容为 hash
 2026-12-24T00:15	S4	#11 归一化与 JSON 解析拆成两个类	JVM 单测没有 org.json 实现（离线缓存缺失），PairingText 无依赖可纯测；字段级校验留在 PairingQR 由真机 intent 注入验证	PairingTextTest 7 例通过；真机截图
 2026-12-24T00:19	S4	#15 debug 后缀而非独立 flavor	`applicationIdSuffix=.debug` 已能让 debug 与 release 并存，且不新增 dimension	adb dumpsys 两个包同时存在（真机桌面两个图标）
+2026-12-24T00:56	S6	#23 发现 secret 长度不一致：app 硬编码 64 hex，daemon 实发 48 hex	daemon 是 secret 的唯一签发者（randomHex(24)），app 只该做形状校验；钉死长度会让合法 QR 被拒	PairingText.looksLikeSecret + PairingTextTest 8 例；真机 debug 包注入真实 QR 配对成功	done（32-128 偶数位 hex）
+2026-12-24T01:00	S6	N-1（新发现）：绑定 0.0.0.0 时 QR 的 direct 入口是 http://0.0.0.0:port/，手机不可用	direct 来自监听地址而非实际访问地址；控制台用哪个 Host 访问就回写哪个，才与手机可达性一致	internal/server/pairing.go directEntryHint + TestPairingQRRewritesUnspecifiedDirectHost	done
 ```

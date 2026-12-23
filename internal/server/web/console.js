@@ -630,6 +630,7 @@ async function api(path, opts, allowPairRetry){
     err.status = r.status;
     err.body = body;
     err.code = (body && body.code) || ""; // P2-10 ③: localize by code
+    err.hint = (body && body.hint) || "";     // #18: server-side next step
     throw err;
   }
   return r.json();
@@ -815,6 +816,11 @@ function friendlyError(err){
   if (/kind.*(empty|required)/i.test(raw) || /kind.*为空/.test(raw)) return "kind 不能为空";
   if (/kind.*(exists|duplicate|already)/i.test(raw) || /kind.*(已存在|已接入|重复)/.test(raw)) return "kind 已存在 / 已接入";
   if (/attach.?mode.*(invalid|unsupported)/i.test(raw) || /attachMode.*非法/.test(raw)) return "attachMode 非法：仅支持 acp-connector 或 hook";
+  // #18: auth failures say what to do next (the daemon sends code + hint).
+  if (code === "auth_missing" || code === "auth_invalid"){
+    return t("控制台会话已失效：请重新登录，或用手机重新扫码配对") + (err.hint ? "：" + err.hint : "");
+  }
+  if (code === "rebound") return t("已在其他设备重新绑定：请重新扫码");
   if (code === "terminal_unavailable") return t("该会话当前无法打开终端") + "：" + raw;
   if (code === "fork_not_continuable") return t("分叉副本无法继续") + "：" + raw;
   if (/CLI not found in PATH/i.test(raw)) return t("未找到 CLI：请安装对应 Agent 命令行工具并加入 PATH") + "（" + raw + "）";
@@ -823,6 +829,8 @@ function friendlyError(err){
   // webhook entry, so pointing there was a dead end.
   if (/no webhook notifier configured/i.test(raw)) return t("未配置通知通道：请用 -feishu-webhook 或 -wecom-webhook 参数启动 daemon 后重试") + "（README · 通知配置）";
   if (/too many login attempts/i.test(raw)) return t("登录尝试过多，请稍后再试");
+  // #18: an unmapped error still carries the daemon's hint when there is one.
+  if (err && err.hint && raw.indexOf(err.hint) < 0) return raw + "（" + err.hint + "）";
   return raw;
 }
 

@@ -88,13 +88,13 @@ func main() {
 		if err := install(o); err != nil {
 			fail("install: %v", err)
 		}
-		fmt.Println("AgentHub hook installed")
+		fmt.Println("AgentTarmac hook installed")
 		return
 	case "uninstall":
 		if err := uninstall(o); err != nil {
 			fail("uninstall: %v", err)
 		}
-		fmt.Println("AgentHub hook removed")
+		fmt.Println("AgentTarmac hook removed")
 		return
 	case "":
 		if o.status {
@@ -120,7 +120,7 @@ func runHook(o options) {
 		tool = input.Tool
 	}
 	if tool == "" || isLowRisk(tool) {
-		allow("AgentHub: low-risk tool")
+		allow("AgentTarmac: low-risk tool")
 	}
 
 	payload := map[string]any{
@@ -150,7 +150,7 @@ func runHook(o options) {
 	}
 	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(o.url, "/")+"/api/hook/intake", bytes.NewReader(body))
 	if err != nil {
-		deny("AgentHub: request build failed: " + err.Error())
+		deny("AgentTarmac: request build failed: " + err.Error())
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if o.token != "" {
@@ -158,12 +158,12 @@ func runHook(o options) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		deny(fmt.Sprintf("AgentHub: hub unreachable (%s): %v", o.url, err))
+		deny(fmt.Sprintf("AgentTarmac: hub unreachable (%s): %v", o.url, err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		deny(fmt.Sprintf("AgentHub: hub intake failed %d %s", resp.StatusCode, text))
+		deny(fmt.Sprintf("AgentTarmac: hub intake failed %d %s", resp.StatusCode, text))
 	}
 	var decision struct {
 		Outcome   string `json:"outcome"`
@@ -171,7 +171,7 @@ func runHook(o options) {
 		Note      string `json:"note"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&decision); err != nil {
-		deny("AgentHub: hub returned an unreadable verdict")
+		deny("AgentTarmac: hub returned an unreadable verdict")
 	}
 	if decision.Outcome == "allowed_once" {
 		scope := ""
@@ -182,9 +182,9 @@ func runHook(o options) {
 		if decision.Note != "" {
 			note = " — " + decision.Note
 		}
-		allow("AgentHub: allowed" + scope + note)
+		allow("AgentTarmac: allowed" + scope + note)
 	}
-	deny("AgentHub: denied" + noteSuffix(decision.Note))
+	deny("AgentTarmac: denied" + noteSuffix(decision.Note))
 }
 
 // runStatusHook reports Claude Code Notification / SessionEnd events to the
@@ -216,7 +216,7 @@ func runStatusHook(o options) {
 	}
 	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(o.url, "/")+"/api/hook/intake", bytes.NewReader(body))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "AgentHub: status request build failed:", err)
+		fmt.Fprintln(os.Stderr, "AgentTarmac: status request build failed:", err)
 		os.Exit(0)
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -225,7 +225,7 @@ func runStatusHook(o options) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "AgentHub: status report failed:", err)
+		fmt.Fprintln(os.Stderr, "AgentTarmac: status report failed:", err)
 		os.Exit(0)
 	}
 	defer resp.Body.Close()

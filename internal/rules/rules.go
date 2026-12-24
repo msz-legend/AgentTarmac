@@ -1,4 +1,4 @@
-// Package rules implements the AgentHub policy rule engine.
+// Package rules implements the AgentTarmac policy rule engine.
 //
 // Rule key format (design/EVENT_MODEL_v0.2.md §3.1, PRD Q-F4 decision —
 // M1 must ship this, aligned with Claude Code's `Bash(rm *)` scoping):

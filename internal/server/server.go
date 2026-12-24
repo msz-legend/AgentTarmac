@@ -25,7 +25,7 @@ import (
 	"github.com/agenttarmac/agenttarmac/internal/runner"
 )
 
-// Server is the AgentHub daemon: HTTP + WS API with Bearer auth over the ACP
+// Server is the AgentTarmac daemon: HTTP + WS API with Bearer auth over the ACP
 // bridge, plus the embedded Web console (Hub UI).
 type Server struct {
 	bridge        *Bridge
@@ -247,7 +247,7 @@ func (s *Server) EmitFrame(method string, params json.RawMessage) {
 		if json.Unmarshal(params, &p) == nil && p.Risk == acpclient.RiskHigh {
 			// PRD F9 acceptance: high-risk approvals reach the operator even
 			// with every Hub tab closed (Service Worker + Web Push).
-			go s.push.Notify("AgentTramac · 待放行", labelSnippet(p.Name, p.Risk, p.SessionID), "agenthub:perm:"+p.SessionID)
+			go s.push.Notify("AgentTarmac · 待放行", labelSnippet(p.Name, p.Risk, p.SessionID), "agenthub:perm:"+p.SessionID)
 		}
 	}
 	if method == "session/update" {
@@ -299,7 +299,7 @@ func (s *Server) EmitFrame(method string, params json.RawMessage) {
 						go s.wecom.NotifySessionFailed(p.SessionID, p.Error)
 					}
 					if s.push != nil {
-						go s.push.Notify("AgentTramac · 会话失败", snippet(p.SessionID, p.Error), "agenthub:failed:"+p.SessionID)
+						go s.push.Notify("AgentTarmac · 会话失败", snippet(p.SessionID, p.Error), "agenthub:failed:"+p.SessionID)
 					}
 				}
 			}
@@ -574,13 +574,13 @@ func (s *Server) handleSessionExport(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("format") == "md" {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"agenthub-session-%s.md\"", id))
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"agenttarmac-session-%s.md\"", id))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(renderSessionMarkdown(bundle)))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"agenthub-session-%s.json\"", id))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"agenttarmac-session-%s.json\"", id))
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(bundle)
 }
@@ -591,7 +591,7 @@ func renderSessionMarkdown(b *acpclient.SessionExport) string {
 	var sb strings.Builder
 	s := b.Session
 	if s == nil {
-		return "# AgentTramac session export\n\n(empty)\n"
+		return "# AgentTarmac session export\n\n(empty)\n"
 	}
 	fmt.Fprintf(&sb, "# 会话 %s\n\n", s.ID)
 	fmt.Fprintf(&sb, "- Agent: %s\n- CWD: `%s`\n- 模型: %s (%s)\n- 状态: %s\n- 回合: %d\n- Tokens: 入 %d / 出 %d\n- 标题: %s\n- 来源: %s\n",

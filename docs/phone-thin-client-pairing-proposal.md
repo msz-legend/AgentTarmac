@@ -84,7 +84,7 @@ q1「两者都要」与 q2「没有 relay，先做轻量版」存在张力：前
 
 **二维码内容（一次扫码即绑定全部三要素）**
 ```
-agenttramac://pair?v=1&e=<入口>&h=<hubID>&s=<pairing-secret>
+agenttarmac://pair?v=1&e=<入口>&h=<hubID>&s=<pairing-secret>
 ```
 - `e` 入口：relay 的 `https://relay.example/<hubID>/` 或直连 `http://<host>:<port>/`
 - `h` 稳定 hubID（对应 `relay -relay-hub-id`）
@@ -111,7 +111,7 @@ agenttramac://pair?v=1&e=<入口>&h=<hubID>&s=<pairing-secret>
 
 ### 4.3 方案 B（备选/补充）：局域网 mDNS 发现 + 直连
 
-- daemon 在局域网广播 `_agenttramac._tcp`（携带 hubID + 当前 `host:port`），手机用 Android `NsdManager` 发现后直连。
+- daemon 在局域网广播 `_agenttarmac._tcp`（携带 hubID + 当前 `host:port`），手机用 Android `NsdManager` 发现后直连。
 - 优点：不依赖公网 relay，同 Wi-Fi 下换端口自动重发现。
 - 缺点：跨网段失效、Android 各厂商 mDNS 兼容性参差、仍需 pairing secret 续期（否则重启后 session 问题依旧）。
 - 定位：**A 的补充**，用于"无 relay 的同网场景"，不建议单独作为主方案。

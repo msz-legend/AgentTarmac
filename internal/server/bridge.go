@@ -1,4 +1,4 @@
-// Package server implements the AgentHub daemon: the ACP bridge that hosts
+// Package server implements the AgentTarmac daemon: the ACP bridge that hosts
 // runtime adapters (agent_kind=claude_code), the HTTP/WS API on
 // 127.0.0.1:8799 and the Bearer-token auth boundary.
 package server

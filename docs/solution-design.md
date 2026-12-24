@@ -72,7 +72,7 @@
   - 安装：OPPO PKB110（`adb-5HCIT48PHU498T55-OKVLFQ._adb-tls-connect._tcp`，WiFi TLS adb）`adb install -r` → `Success`（首次 Failure [-99] 为手机端安装确认弹窗未按，人工确认后重装成功）。
   - 冒烟：`adb reverse tcp:8799 tcp:8799` + monkey 启动 → 手机显示现版控制台登录页（「本地控制台登录」弹层 + 顶部磁贴「已接入 Agent 类型 / 已载入事件·环形缓冲上限 2000 条，不含历史」，即 P2-9 ④ 新文案已在真机生效）。
   - 截图：`qa/e2e/.tmp/phasea/login-page.png`（1256×2760）。
-  - Phase A+ 追加（用户反馈 2026-12-21）：品牌统一改「AgentTramac」（Web 标题/左上角 brand/通知文案 + APK app_name）；瘦客户端「打开即自动进入」——首次原生弹框或 `am start --es bootstrap_code` 注入一次性引导码（存应用私有 prefs，不走剪贴板），页面加载后轮询登录层自动填码提交（弹层出现时机在 WS unauthorized 之后，单次 onPageFinished 会抢跑 → 轮询 20 次 ×1s），换得的长期 token 存 WebView localStorage，之后每次启动直接进入；引导码烧毁后若自动登录失败（#authError 有字）才清码弹框。证据：`qa/e2e/.tmp/phasea/auto-enter.png`（首次自动进入，AgentTramac 品牌）、`auto-enter-relaunch.png`（引导码已烧毁、无参数二次启动仍直接进入）。
+  - Phase A+ 追加（用户反馈 2026-12-21）：品牌统一改「AgentTarmac」（Web 标题/左上角 brand/通知文案 + APK app_name）；瘦客户端「打开即自动进入」——首次原生弹框或 `am start --es bootstrap_code` 注入一次性引导码（存应用私有 prefs，不走剪贴板），页面加载后轮询登录层自动填码提交（弹层出现时机在 WS unauthorized 之后，单次 onPageFinished 会抢跑 → 轮询 20 次 ×1s），换得的长期 token 存 WebView localStorage，之后每次启动直接进入；引导码烧毁后若自动登录失败（#authError 有字）才清码弹框。证据：`qa/e2e/.tmp/phasea/auto-enter.png`（首次自动进入，AgentTarmac 品牌）、`auto-enter-relaunch.png`（引导码已烧毁、无参数二次启动仍直接进入）。
 - R1：go test 全绿；提交 bcfa9a6（P0-2 事件流计数口径 + 游标终态）、32a728b（P0-3 localStorage 共享会话 + 轮转宽限）、P0-1 服务端归一化 DTO 已并入早期 P0 切片提交。验收逐条结论见 §6 Verify。
 - R2：go test 全绿；提交 2130c8d（P1-4 状态词典/原始值筛选）、5dd3faa（P1-5 会话事件游标 + 工具入参展开）、b34cdde（P1-6 capabilities 驱动按钮 + 终端错误帧/重试）。
 - R3：go test 全绿；提交 1e1c756（P1-7 推送三态真实 + 通知点击路由）、c255f3b（P1-8 删除确认/撤销/幂等）、59c1fae（P2-9 hash 路由/增量渲染/磁贴文案）、cd3d306（P2-10 字段级校验/错误码 i18n）。

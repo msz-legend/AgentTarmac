@@ -1,5 +1,5 @@
 // Command agenthub-connect bridges one real ACP agent subprocess (JSON-RPC
-// over stdio) to the AgentHub daemon, so its sessions are hosted, gated and
+// over stdio) to the AgentTarmac daemon, so its sessions are hosted, gated and
 // audited by the Hub.
 //
 // Spawn an agent:
@@ -30,7 +30,7 @@ import (
 
 func main() {
 	var (
-		daemon      = flag.String("daemon", "http://127.0.0.1:8799", "AgentHub daemon base URL")
+		daemon      = flag.String("daemon", "http://127.0.0.1:8799", "AgentTarmac daemon base URL")
 		token       = flag.String("token", "", "API bearer token (default: $AGENTHUB_TOKEN)")
 		agentKind   = flag.String("agent-kind", "claude_code", "agent kind registered at the daemon")
 		commandFlag = flag.String("command", "", "agent command to spawn (empty + no args = stdio passthrough)")

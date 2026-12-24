@@ -1,4 +1,4 @@
-// Package acpclient implements the AgentHub runtime adapters for ACP v2 draft
+// Package acpclient implements the AgentTarmac runtime adapters for ACP v2 draft
 // agents (Claude Code and Codex first, per decision A), the SQLite persistence
 // layer and the approval-memory pipeline (decision B).
 package acpclient

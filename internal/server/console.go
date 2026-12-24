@@ -49,7 +49,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	webIndexOnce.Do(func() {
 		raw, err := fs.ReadFile(webFS, "web/index.html")
 		if err != nil {
-			webIndexHTML = []byte("<!doctype html><title>AgentTramac</title><p>console embed error</p>")
+			webIndexHTML = []byte("<!doctype html><title>AgentTarmac</title><p>console embed error</p>")
 			return
 		}
 		webIndexHTML = raw
@@ -1191,7 +1191,7 @@ func (s *Server) handleHookStatusEvent(w http.ResponseWriter, ctx context.Contex
 
 // canonicalHookSessionID resolves a hook-reported session UUID to the task
 // session the UI displays. Claude Code's PreToolUse hook sends its own UUID,
-// while AgentHub dispatches the task as session "task-<id>". Normalizing by
+// while AgentTarmac dispatches the task as session "task-<id>". Normalizing by
 // cwd + agent kind keeps the hook waiter, the approval card and the task
 // status on one session so a single decision resumes the agent. It falls
 // back to the reported ID when no running task matches.

@@ -1,4 +1,4 @@
-// AgentHub Service Worker (PRD F9/M1.5): delivers push notifications when
+// AgentTarmac Service Worker (PRD F9/M1.5): delivers push notifications when
 // every Hub tab is closed. The daemon sends Web Push (VAPID) on high-risk
 // approvals and session failures; bodies carry summaries only.
 "use strict";
@@ -16,12 +16,12 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: "AgentTramac", body: event.data ? event.data.text() : "" };
+    data = { title: "AgentTarmac", body: event.data ? event.data.text() : "" };
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "AgentTramac", {
+    self.registration.showNotification(data.title || "AgentTarmac", {
       body: data.body || "",
-      tag: data.tag || "AgentTramac",
+      tag: data.tag || "AgentTarmac",
       renotify: true,
     })
   );

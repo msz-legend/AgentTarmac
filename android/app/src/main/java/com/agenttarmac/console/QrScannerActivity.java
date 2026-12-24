@@ -30,7 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Self-contained QR scanner page for AgentTramac.
+ * Self-contained QR scanner page for AgentTarmac.
  *
  * <p>It replaces the stock ZXing capture activity with UI that matches the console: a live
  * full-bleed camera preview, a rounded viewfinder with amber corner brackets and sweep line,
@@ -49,7 +49,7 @@ public class QrScannerActivity extends AppCompatActivity
     /** Gallery image contained no readable QR code; MainActivity shows its existing error. */
     public static final int RESULT_DECODE_FAILED = RESULT_FIRST_USER + 2;
 
-    private static final String TAG = "AgentHubScan";
+    private static final String TAG = "AgentTarmacScan";
     private static final long MAX_PREVIEW_PIXELS = 1280L * 720L;
     private static final String DEFAULT_STATUS = "将二维码放入框内，自动识别";
 

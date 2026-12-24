@@ -610,7 +610,7 @@ func TestConnectorFsCapabilities(t *testing.T) {
 		t.Fatalf("fs denied answer: %v", err)
 	}
 	errObj, _ := ans["error"].(map[string]any)
-	if errObj == nil || !strings.Contains(fmt.Sprint(errObj["message"]), "denied by AgentHub approval gate") {
+	if errObj == nil || !strings.Contains(fmt.Sprint(errObj["message"]), "denied by AgentTarmac approval gate") {
 		t.Fatalf("denied write error wrong: %v", ans)
 	}
 	content, err := os.ReadFile(writePath)

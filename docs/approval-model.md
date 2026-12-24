@@ -1,6 +1,6 @@
 # 审批模型
 
-AgentHub 的审批机制是核心安全边界（决策 B / C）。数据全程不出本机，不修改已安装 Agent 的原始配置，不绕过 DSH / CC Safety Net。
+AgentTarmac 的审批机制是核心安全边界（决策 B / C）。数据全程不出本机，不修改已安装 Agent 的原始配置，不绕过 DSH / CC Safety Net。
 
 ## 三级风险行为
 

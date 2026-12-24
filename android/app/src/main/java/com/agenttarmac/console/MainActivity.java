@@ -175,7 +175,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
-                    AppLog.record("AgentHub", "main-frame error " + error.getErrorCode()
+                    AppLog.record("AgentTarmac", "main-frame error " + error.getErrorCode()
                             + " " + error.getDescription() + " url=" + request.getUrl());
                     onEntryFailed();
                 }
@@ -183,7 +183,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-                AppLog.record("AgentHub", "main-frame error(legacy) " + errorCode
+                AppLog.record("AgentTarmac", "main-frame error(legacy) " + errorCode
                         + " " + description + " url=" + failingUrl);
                 onEntryFailed();
             }
@@ -194,7 +194,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                         // #8: any 4xx/5xx main-frame response (404 hub-not-found,
                         // 502 relay offline, …) is a failed entry, not just 5xx.
                         && errorResponse.getStatusCode() >= 400) {
-                    AppLog.record("AgentHub", "main-frame HTTP " + errorResponse.getStatusCode()
+                    AppLog.record("AgentTarmac", "main-frame HTTP " + errorResponse.getStatusCode()
                             + " url=" + request.getUrl());
                     onEntryFailed();
                 }
@@ -292,18 +292,18 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         if (intent == null) return false;
         String injected = intent.getStringExtra(EXTRA_PAIRING_JSON);
         if (injected != null && !injected.trim().isEmpty()) {
-            AppLog.record("AgentHub", "intent pairing_json len=" + injected.length());
+            AppLog.record("AgentTarmac", "intent pairing_json len=" + injected.length());
             try {
                 bindAndLoad(PairingQR.parse(injected));
             } catch (PairingQR.ParseException e) {
-                AppLog.record("AgentHub", "intent pairing_json rejected: " + e.getMessage());
+                AppLog.record("AgentTarmac", "intent pairing_json rejected: " + e.getMessage());
                 showError(e.getMessage(), true);
             }
             return true;
         }
         String debugAction = intent.getStringExtra(EXTRA_DEBUG_ACTION);
         if (debugAction != null && !debugAction.trim().isEmpty()) {
-            AppLog.record("AgentHub", "intent debug_action=" + debugAction);
+            AppLog.record("AgentTarmac", "intent debug_action=" + debugAction);
             handleDebugAction(debugAction.trim());
             return true;
         }
@@ -341,7 +341,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         String text = AppLog.export();
         Intent send = new Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
-                .putExtra(Intent.EXTRA_SUBJECT, "AgentHub phone log")
+                .putExtra(Intent.EXTRA_SUBJECT, "AgentTarmac phone log")
                 .putExtra(Intent.EXTRA_TEXT, text);
         try {
             startActivity(Intent.createChooser(send, "导出日志"));
@@ -460,11 +460,11 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             if (server.isEmpty()) return; // confirm on a later probe
                             healingConsole = false;
                             if (dom.equals(server)) {
-                                AppLog.record("AgentHub", "console version " + server
+                                AppLog.record("AgentTarmac", "console version " + server
                                         + " confirmed fresh after heal");
                                 return;
                             }
-                            AppLog.record("AgentHub", "console heal: still stale (" + dom
+                            AppLog.record("AgentTarmac", "console heal: still stale (" + dom
                                     + " vs " + server + "), retrying");
                             healsUsed++;
                             healingConsole = true;
@@ -475,7 +475,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             // #8: HTTP 200 but not a hub console page (relay
                             // offline portal, wrong hub, captive portal…).
                             if (pendingRollback != null && consoleVersion == null) {
-                                AppLog.record("AgentHub", "entry loaded a non-console page; restoring previous pairing");
+                                AppLog.record("AgentTarmac", "entry loaded a non-console page; restoring previous pairing");
                                 failEntry();
                                 return;
                             }
@@ -485,7 +485,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                             // We had a console before but this page has no stamp:
                             // error page or a pre-versioning build. Recover with one
                             // bounded reload.
-                            AppLog.record("AgentHub", "console page lost version stamp;"
+                            AppLog.record("AgentTarmac", "console page lost version stamp;"
                                     + " reload once to recover");
                             healsUsed++;
                             healingConsole = true;
@@ -502,7 +502,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                         hideShell();
                         setStatus("已连接 " + dom, false);
                         if (server.equals(dom)) return;
-                        AppLog.record("AgentHub", "console version changed " + dom + " -> " + server
+                        AppLog.record("AgentTarmac", "console version changed " + dom + " -> " + server
                                 + "; reload once to drop stale cache");
                         healsUsed++;
                         healingConsole = true;
@@ -540,14 +540,14 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
         // be ignored — the page would stay on the previous entry (possibly a
         // dead direct one) and retry ERR_EMPTY_RESPONSE forever.
         String injected = intent.getStringExtra(EXTRA_PAIRING_JSON);
-        AppLog.record("AgentHub", "onNewIntent: injected=" + (injected == null ? "null" : "len=" + injected.length()));
+        AppLog.record("AgentTarmac", "onNewIntent: injected=" + (injected == null ? "null" : "len=" + injected.length()));
         if (injected != null && !injected.trim().isEmpty()) {
             try {
                 PairingStore.Pairing p = PairingQR.parse(injected.trim());
-                AppLog.record("AgentHub", "onNewIntent: parsed hub=" + p.hubID + " relay=" + p.relay);
+                AppLog.record("AgentTarmac", "onNewIntent: parsed hub=" + p.hubID + " relay=" + p.relay);
                 bindAndLoad(p);
             } catch (PairingQR.ParseException e) {
-                AppLog.record("AgentHub", "onNewIntent: parse FAILED " + e.getMessage());
+                AppLog.record("AgentTarmac", "onNewIntent: parse FAILED " + e.getMessage());
                 showError(e.getMessage(), true);
             }
         } else if (intent.getStringExtra(EXTRA_DEBUG_ACTION) != null) {
@@ -636,7 +636,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
             // Corrupt previous binding: nothing worth restoring.
         }
         try {
-            AppLog.record("AgentHub", "bindAndLoad: hub=" + parsed.hubID
+            AppLog.record("AgentTarmac", "bindAndLoad: hub=" + parsed.hubID
                     + " relay=" + (isEmpty(parsed.relay) ? "-" : parsed.relay)
                     + " direct=" + (isEmpty(parsed.direct) ? "-" : parsed.direct)
                     + " enteringEntry=" + enteringEntry);
@@ -653,7 +653,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
 
     private void loadEntry() {
         if (pairing == null || enteringEntry) {
-            AppLog.record("AgentHub", "loadEntry: skipped pairing=" + (pairing != null) + " enteringEntry=" + enteringEntry);
+            AppLog.record("AgentTarmac", "loadEntry: skipped pairing=" + (pairing != null) + " enteringEntry=" + enteringEntry);
             return;
         }
         String url = tryingDirect ? pairing.direct : pairing.relay;
@@ -706,12 +706,12 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
                 AppLog.record(e, "rollback save failed");
             }
             pairing = restored;
-            AppLog.record("AgentHub", "entry failed; restored previous pairing");
+            AppLog.record("AgentTarmac", "entry failed; restored previous pairing");
             setStatus("新配对不可达，已恢复上一份可用配对", true);
             showRestored();
             return;
         }
-        AppLog.record("AgentHub", "entry failed; no previous pairing to restore");
+        AppLog.record("AgentTarmac", "entry failed; no previous pairing to restore");
         setStatus("连接失败", true);
         showError("控制台入口不可达（relay 与直连均失败）。请确认 daemon 已启动、relay 已拨入；必要时重新扫码。", true);
     }
@@ -746,7 +746,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     }
 
     private void showError(String message, boolean allowRescan) {
-        AppLog.record("AgentHub", "error: " + message);
+        AppLog.record("AgentTarmac", "error: " + message);
         showShell("连接失败", message,
                 allowRescan ? null : "重试",
                 allowRescan ? null : () -> {
@@ -891,7 +891,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     @Override
     public void notifyApproval(String payloadJson) {
         handler.post(() -> {
-            android.util.Log.d("AgentHub", "notifyApproval called, json=" + payloadJson);
+            android.util.Log.d("AgentTarmac", "notifyApproval called, json=" + payloadJson);
             notifier.post(payloadJson);
         });
     }
@@ -899,7 +899,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     @Override
     public void cancelApproval(String requestId) {
         handler.post(() -> {
-            android.util.Log.d("AgentHub", "cancelApproval called, id=" + requestId);
+            android.util.Log.d("AgentTarmac", "cancelApproval called, id=" + requestId);
             notifier.cancel(requestId);
         });
     }
@@ -907,7 +907,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     @Override
     public void notifyClarification(String payloadJson) {
         handler.post(() -> {
-            android.util.Log.d("AgentHub", "notifyClarification called, json=" + payloadJson);
+            android.util.Log.d("AgentTarmac", "notifyClarification called, json=" + payloadJson);
             notifier.postClarification(payloadJson);
         });
     }
@@ -915,7 +915,7 @@ public class MainActivity extends AppCompatActivity implements AgentHubBridge.Ca
     @Override
     public void notifySessionEnd(String payloadJson) {
         handler.post(() -> {
-            android.util.Log.d("AgentHub", "notifySessionEnd called, json=" + payloadJson);
+            android.util.Log.d("AgentTarmac", "notifySessionEnd called, json=" + payloadJson);
             notifier.postSessionEnd(payloadJson);
         });
     }

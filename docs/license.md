@@ -1,6 +1,6 @@
 # 许可说明
 
-AgentHub 以 **MIT 许可** 发布，见仓库根目录 [LICENSE](../LICENSE)。
+AgentTarmac 以 **MIT 许可** 发布，见仓库根目录 [LICENSE](../LICENSE)。
 
 整个仓库——daemon、ACP 适配器、connector、PTY、Web 控制台、Electron 桌面壳与文档——均在 MIT 之下；**不存在另行授权的商业插件或企业版**。决策 H（Open Core）已由用户在 2026-11-09 废止，改为纯 MIT。
 

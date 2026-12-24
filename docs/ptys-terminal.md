@@ -1,6 +1,6 @@
 # xterm.js + ConPTY 内嵌终端
 
-AgentHub 控制台内置浏览器内嵌终端（PRD F8 / D15），基于 **xterm.js + Windows ConPTY + WebSocket**，支持 `claude_code` / `codex` 会话的交互式操作。
+AgentTarmac 控制台内置浏览器内嵌终端（PRD F8 / D15），基于 **xterm.js + Windows ConPTY + WebSocket**，支持 `claude_code` / `codex` 会话的交互式操作。
 
 ## 架构
 

@@ -360,7 +360,7 @@ func (s *Server) handleRulesExport(w http.ResponseWriter, r *http.Request) {
 	for _, v := range views {
 		rows = append(rows, []string{v.ID, v.Tool, v.ArgPattern, v.Scope, v.Effect, v.AgentKind, v.SessionID, v.CreatedFrom, v.CreatedAt})
 	}
-	writeCSVRows(w, "agenthub-rules.csv", header, rows)
+	writeCSVRows(w, "agenttarmac-rules.csv", header, rows)
 }
 
 // handleApprovalMemoryExport mirrors handleRulesExport for approval memory.
@@ -388,7 +388,7 @@ func (s *Server) handleApprovalMemoryExport(w http.ResponseWriter, r *http.Reque
 			strconv.Itoa(v.ConfirmCount), strconv.FormatInt(v.CreatedAt, 10), strconv.FormatInt(v.UpdatedAt, 10),
 		})
 	}
-	writeCSVRows(w, "agenthub-approval-memory.csv", header, rows)
+	writeCSVRows(w, "agenttarmac-approval-memory.csv", header, rows)
 }
 
 // writeCSVRows writes one header plus all []string rows. Kept separate from

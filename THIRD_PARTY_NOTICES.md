@@ -1,6 +1,6 @@
 # Third-party notices
 
-AgentHub is MIT-licensed. This file records the licenses of third-party code
+AgentTarmac is MIT-licensed. This file records the licenses of third-party code
 that is **vendored into this repository** (i.e. copied into the source tree and
 shipped with the binary), so their copyright notices travel with the copies as
 their licenses require.

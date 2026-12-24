@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
-  <title id="title">AgentHub 产品主图</title>
-  <desc id="desc">左侧为 AgentHub 标志与口号，右侧为本机控制台的任务看板与审批门控示意</desc>
+  <title id="title">AgentTarmac 产品主图</title>
+  <desc id="desc">左侧为 AgentTarmac 标志与口号，右侧为本机控制台的任务看板与审批门控示意</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17120e"/><stop offset="1" stop-color="#2a1d12"/></linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ffd58a"/><stop offset="1" stop-color="#e08a2f"/></linearGradient>
@@ -32,7 +32,7 @@
         <circle cx="250" cy="128" r="3.2" fill="#e0a458" opacity="0.34"/>
       </g>
     </svg>
-    <text x="86" y="44" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="46" font-weight="800" fill="#ffeed2">AgentHub</text>
+    <text x="86" y="44" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="46" font-weight="800" fill="#ffeed2">AgentTarmac</text>
     <text x="88" y="92" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="22" fill="#e6c99c">让 AI Agent 在本机干活，危险操作先问你。</text>
     <g font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15">
       <rect x="0" y="124" width="128" height="36" rx="18" fill="#d98b32" opacity=".18" stroke="#d98b32"/><text x="18" y="147" fill="#ffd58a">本地优先</text>

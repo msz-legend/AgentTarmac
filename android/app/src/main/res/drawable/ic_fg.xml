@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  AgentHub「汇流过闸 Merge Gate」标志的前景层。
+  AgentTarmac「汇流过闸 Merge Gate」标志的前景层。
   由 docs/assets/logo.svg（256 viewBox）整体缩放 0.25 并居中到 108dp 自适应画布：
   多股 Agent 流（青/琥珀/紫）汇入主干 -> 穿过带对勾的琥珀闸门 -> 化作一串圆点（事件/审计留痕）。
   图形只占中间约 66dp 安全区，圆形/方形/水滴形启动器遮罩都不会切到核心图形。

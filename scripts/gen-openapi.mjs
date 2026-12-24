@@ -1,6 +1,6 @@
 // Generates internal/server/web/openapi.json from the real route table in
 // server.go so the spec can never drift from the code it documents.
-const fs = require("fs");
+import fs from "node:fs";
 
 const src = fs.readFileSync("internal/server/server.go", "utf8");
 const routes = [];
@@ -149,7 +149,7 @@ for (const r of routes) {
 const doc = {
   openapi: "3.1.0",
   info: {
-    title: "AgentTramac daemon API",
+    title: "AgentTarmac daemon API",
     version: "0.2.1",
     description: "本地 Agent 放行台守护进程的 HTTP/WebSocket 接口。\n\n认证：`Authorization: Bearer <token>`（CLI/手机）或控制台会话 cookie `agenthub_session`（浏览器）。\n\n控制台页面：`/`；实时通道：`/ws`；手机配对：`GET /api/pairing/qr`。",
   },

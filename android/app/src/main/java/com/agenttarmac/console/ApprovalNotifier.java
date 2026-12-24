@@ -82,7 +82,7 @@ final class ApprovalNotifier {
                 .setAutoCancel(true)
                 .setContentIntent(pi);
         nm().notify(requestId.hashCode(), b.build());
-        android.util.Log.d("AgentHub", "notification posted id=" + requestId.hashCode() + " title=" + title);
+        android.util.Log.d("AgentTarmac", "notification posted id=" + requestId.hashCode() + " title=" + title);
     }
 
     /** payload JSON: {requestId,sessionId,agentKind,question,cwd} */
@@ -121,7 +121,7 @@ final class ApprovalNotifier {
                 .setContentIntent(pi);
         int id = requestId.hashCode();
         nm().notify("clarification", id, b.build());
-        android.util.Log.d("AgentHub", "clarification posted id=" + id + " requestId=" + requestId);
+        android.util.Log.d("AgentTarmac", "clarification posted id=" + id + " requestId=" + requestId);
     }
 
     /** payload JSON: {sessionId,status,agentKind,summary} */
@@ -164,7 +164,7 @@ final class ApprovalNotifier {
                 .setContentIntent(pi);
         int id = sessionId.hashCode();
         nm().notify("session_end", id, b.build());
-        android.util.Log.d("AgentHub", "session end posted id=" + id + " sessionId=" + sessionId);
+        android.util.Log.d("AgentTarmac", "session end posted id=" + id + " sessionId=" + sessionId);
     }
 
     void cancel(String requestId) {

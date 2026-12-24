@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="AgentHub — a local-first approval gateway for AI agents" width="112">
+  <img src="docs/assets/logo.svg" alt="AgentTarmac — a local-first approval gateway for AI agents" width="112">
 </p>
 
-<h1 align="center">AgentHub</h1>
+<h1 align="center">AgentTarmac</h1>
 
 <p align="center">
   <strong>Local-first hosting and approval gateway for AI agents.</strong><br>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.svg" alt="AgentHub product overview: local daemon, approval desk, task board and gated approvals" width="900">
+  <img src="docs/assets/hero.svg" alt="AgentTarmac product overview: local daemon, approval desk, task board and gated approvals" width="900">
 </p>
 
 <p align="center">
@@ -34,11 +34,11 @@
 
 ---
 
-## Why AgentHub?
+## Why AgentTarmac?
 
 Agents are good at work: reading code, editing files, running commands, continuing tasks. The question is — **what exactly did it change? Did it ask you first? Can you trace it after something goes wrong?**
 
-AgentHub collects those answers into one local console:
+AgentTarmac collects those answers into one local console:
 
 - 🛡️ **High-risk actions always stop**: `rm -rf`, `format`, `reg`, `-EncodedCommand`, piped execution, force push and similar are never silently approved.
 - 🧠 **Approval memory cuts the noise**: low risk is recorded passively, medium risk consults memory first, high risk is confirmed by a human every single time.
@@ -54,33 +54,33 @@ Think of it as a "duty room with brakes" for the agents on your machine: they ke
 
 ### 1. Approval gating: risky actions pause first
 
-![AgentHub approval risk tiers](docs/assets/feature-approval.svg)
+![AgentTarmac approval risk tiers](docs/assets/feature-approval.svg)
 
 Approval choices: `Allow once` / `Allow for this session` / `Always allow (needs re-confirmation)` / `Reject once` / `Always reject (needs re-confirmation)`. Permanent decisions are written to `approval_memory`, scoped by `(agent_kind, tool, command_pattern)`, and can be queried, edited, filtered, exported and revoked from the console.
 
-![AgentHub approval desk showing a high-risk approval card](docs/assets/console-approval.png)
+![AgentTarmac approval desk showing a high-risk approval card](docs/assets/console-approval.png)
 
 ### 2. Task board: dispatch, pause, continue
 
-![AgentHub task board](docs/assets/feature-board.svg)
+![AgentTarmac task board](docs/assets/feature-board.svg)
 
 Pick a working directory at dispatch time, reuse recent paths, and pause dispatch to queue work until you resume. Status, error reason and the linked session are shown in one row.
 
-![AgentHub task board with task list, dispatch form and paused state](docs/assets/console-board.png)
+![AgentTarmac task board with task list, dispatch form and paused state](docs/assets/console-board.png)
 
 ### 3. Session center: every context stays local
 
 Sessions are grouped by status with expandable details, continue, fork-and-continue, and JSON / Markdown archive export. Suspected-orphan and managed sessions are clearly marked.
 
-![AgentHub session center with a session list and details](docs/assets/console-sessions.png)
+![AgentTarmac session center with a session list and details](docs/assets/console-sessions.png)
 
 ### 4. Notifications and audit: tell you when done, record what was done
 
 Desktop notifications, Service Worker push, Feishu bots, WeCom AI bots and group bots are all configurable, under one policy: high-risk approvals and session failures are pushed immediately, task completion is a switch, a 30s silent window and 24h de-duplication apply. Every decision lands in `approval_history` and can be queried and exported.
 
-![AgentHub local-first architecture: daemon, ACP agents, SQLite and audit trail](docs/assets/feature-local.svg)
+![AgentTarmac local-first architecture: daemon, ACP agents, SQLite and audit trail](docs/assets/feature-local.svg)
 
-![AgentHub settings page: notification channels, retention and login status](docs/assets/console-settings.png)
+![AgentTarmac settings page: notification channels, retention and login status](docs/assets/console-settings.png)
 
 ### 5. Phone pairing: scan a QR to join the same duty room
 

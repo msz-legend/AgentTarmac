@@ -1,6 +1,6 @@
 # Electron 桌面客户端
 
-AgentHub 桌面客户端基于 Electron（v40.10.2）+ electron-builder（v26），Windows 首发（NSIS 安装包 + 便携版）。
+AgentTarmac 桌面客户端基于 Electron（v40.10.2）+ electron-builder（v26），Windows 首发（NSIS 安装包 + 便携版）。
 
 ## 打包产物
 

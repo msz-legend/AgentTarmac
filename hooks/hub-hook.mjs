@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AgentHub — Claude Code PreToolUse hook (PRD F3)
+// AgentTarmac — Claude Code PreToolUse hook (PRD F3)
 //
 // Installed into Claude Code's hooks config. Claude Code runs this before
 // every tool use; the hook forwards the call to the Hub and blocks until the
@@ -46,14 +46,14 @@ function allow(reason) {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "allow",
-      permissionDecisionReason: reason || "AgentHub: allowed",
+      permissionDecisionReason: reason || "AgentTarmac: allowed",
     },
   }));
   process.exit(0);
 }
 
 function deny(reason) {
-  const msg = typeof reason === "string" && reason.length ? reason : "AgentHub: denied";
+  const msg = typeof reason === "string" && reason.length ? reason : "AgentTarmac: denied";
   process.stderr.write(msg + "\n");
   // Exit 2 is Claude Code's "block this tool call" signal; the JSON is a
   // belt-and-braces copy for builds that prefer hookSpecificOutput.
@@ -76,14 +76,14 @@ try {
   input = JSON.parse(readStdin());
 } catch {
   // Malformed hook input must never break Claude Code.
-  allow("AgentHub: malformed hook input");
+  allow("AgentTarmac: malformed hook input");
 }
 
 const tool = input.tool_name || input.tool || "";
 const toolInput = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
 
-if (!tool) allow("AgentHub: no tool in hook input");
-if (LOW_RISK.has(tool)) allow("AgentHub: low-risk tool");
+if (!tool) allow("AgentTarmac: no tool in hook input");
+if (LOW_RISK.has(tool)) allow("AgentTarmac: low-risk tool");
 
 const command = typeof toolInput.command === "string" ? toolInput.command : "";
 const filePath = typeof toolInput.file_path === "string" ? toolInput.file_path : "";
@@ -117,21 +117,21 @@ try {
   });
 } catch (e) {
   clearTimeout(timer);
-  deny(`AgentHub: hub unreachable (${DAEMON}): ${e.message}`);
+  deny(`AgentTarmac: hub unreachable (${DAEMON}): ${e.message}`);
 } finally {
   clearTimeout(timer);
 }
 
 if (!res.ok) {
   const text = await res.text().catch(() => "");
-  deny(`AgentHub: hub intake failed ${res.status} ${text}`);
+  deny(`AgentTarmac: hub intake failed ${res.status} ${text}`);
 }
 
 let decision;
 try {
   decision = await res.json();
 } catch {
-  deny("AgentHub: hub returned an unreadable verdict");
+  deny("AgentTarmac: hub returned an unreadable verdict");
 }
 
 if (decision.outcome === "allowed_once") {
@@ -139,7 +139,7 @@ if (decision.outcome === "allowed_once") {
     ? ` (rule_scope=${decision.rule_scope})`
     : "";
   const via = decision.note ? ` — ${decision.note}` : "";
-  allow(`AgentHub: allowed${scope}${via}`);
+  allow(`AgentTarmac: allowed${scope}${via}`);
 }
 
-deny(`AgentHub: denied${decision.note ? ` — ${decision.note}` : ""}`);
+deny(`AgentTarmac: denied${decision.note ? ` — ${decision.note}` : ""}`);

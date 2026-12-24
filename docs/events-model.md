@@ -1,6 +1,6 @@
 # 事件模型（Agent Event Model v0.2）
 
-AgentHub 的事件模型是 Hub 内所有会话、审批、任务、审计留痕的统一载体。事件通过 WebSocket `/ws` 广播到控制台，同时落库到 SQLite。
+AgentTarmac 的事件模型是 Hub 内所有会话、审批、任务、审计留痕的统一载体。事件通过 WebSocket `/ws` 广播到控制台，同时落库到 SQLite。
 
 ## 事件类型
 

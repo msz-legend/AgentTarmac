@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="AgentHub 本地优先 AI Agent 审批网关图标" width="112">
+  <img src="docs/assets/logo.svg" alt="AgentTarmac 本地优先 AI Agent 审批网关图标" width="112">
 </p>
 
-<h1 align="center">AgentHub</h1>
+<h1 align="center">AgentTarmac</h1>
 
 <p align="center">
   <strong>本地优先的 AI Agent 统一托管与审批网关。</strong><br>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.svg" alt="AgentHub 产品主图：本地 daemon、放行台、任务看板与审批门控" width="900">
+  <img src="docs/assets/hero.svg" alt="AgentTarmac 产品主图：本地 daemon、放行台、任务看板与审批门控" width="900">
 </p>
 
 <p align="center">
@@ -34,11 +34,11 @@
 
 ---
 
-## 为什么是 AgentHub？
+## 为什么是 AgentTarmac？
 
 Agent 很会干活：读代码、改文件、跑命令、续跑任务。问题是——**它到底改了什么？有没有先问过你？出事能不能倒查？**
 
-AgentHub 把这些答案收进一个本地控制台：
+AgentTarmac 把这些答案收进一个本地控制台：
 
 - 🛡️ **高危操作一律拦下来**：`rm -rf`、`format`、`reg`、`-EncodedCommand`、管道执行、force push 等永不静默放行；
 - 🧠 **审批记忆少打扰**：低危被动留痕，中危先看记忆，高危每次人工确认；
@@ -54,33 +54,33 @@ AgentHub 把这些答案收进一个本地控制台：
 
 ### 1. 审批门控：危险动作先停一下
 
-![AgentHub 审批风险分层示意图](docs/assets/feature-approval.svg)
+![AgentTarmac 审批风险分层示意图](docs/assets/feature-approval.svg)
 
 审批选项：`仅本次允许` / `本会话内允许` / `永久允许（需二次确认）` / `仅本次拒绝` / `永久拒绝（需二次确认）`。永久判决写入 `approval_memory`，按 `(agent_kind, tool, command_pattern)` 隔离；控制台可查询、编辑、过滤、导出与撤销。
 
-![AgentHub 放行台真实界面，展示高危审批卡片与放行操作](docs/assets/console-approval.png)
+![AgentTarmac 放行台真实界面，展示高危审批卡片与放行操作](docs/assets/console-approval.png)
 
 ### 2. 任务看板：派发、暂停、续跑一把抓
 
-![AgentHub 任务看板功能示意图](docs/assets/feature-board.svg)
+![AgentTarmac 任务看板功能示意图](docs/assets/feature-board.svg)
 
 派发时可以选目录、看最近路径、暂停派发后排队等恢复；任务状态、错误原因和会话关联在同一行里看清。
 
-![AgentHub 任务看板真实界面，展示任务列表、派发表单与暂停状态](docs/assets/console-board.png)
+![AgentTarmac 任务看板真实界面，展示任务列表、派发表单与暂停状态](docs/assets/console-board.png)
 
 ### 3. 会话中心：所有上下文都在本机
 
 会话列表按状态聚合，支持展开详情、续跑、分叉继续、JSON / Markdown 归档导出；疑似失联与托管会话会明确标注。
 
-![AgentHub 会话中心真实界面，展示会话列表与会话详情](docs/assets/console-sessions.png)
+![AgentTarmac 会话中心真实界面，展示会话列表与会话详情](docs/assets/console-sessions.png)
 
 ### 4. 通知与审计：做完要告诉你，做过要留痕
 
 桌面通知、Service Worker 推送、飞书机器人、企业微信智能机器人 / 群机器人都能配；通知策略统一：高危审批与会话失败即时推送、任务完成可开关、30s 静默窗口、24h 去重。所有判决进入 `approval_history`，可按条件查询与导出。
 
-![AgentHub 本地优先架构示意图，展示 daemon、ACP 代理、SQLite 与审计留痕](docs/assets/feature-local.svg)
+![AgentTarmac 本地优先架构示意图，展示 daemon、ACP 代理、SQLite 与审计留痕](docs/assets/feature-local.svg)
 
-![AgentHub 设置页真实界面，展示通知通道、会话保留期与安全登录状态](docs/assets/console-settings.png)
+![AgentTarmac 设置页真实界面，展示通知通道、会话保留期与安全登录状态](docs/assets/console-settings.png)
 
 ### 5. 手机配对：扫码接进同一个值班室
 

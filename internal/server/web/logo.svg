@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
-  <title id="title">AgentHub 标志 · 汇流过闸 Merge Gate</title>
+  <title id="title">AgentTarmac 标志 · 汇流过闸 Merge Gate</title>
   <desc id="desc">青、琥珀、紫三股 Agent 流汇成一条主干，穿过带对勾的琥珀闸门（统一审批），化作一串向右渐隐的圆点（实时事件与审计留痕）。</desc>
   <defs>
     <linearGradient id="bg-p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c231b"/><stop offset="1" stop-color="#14100d"/></linearGradient>

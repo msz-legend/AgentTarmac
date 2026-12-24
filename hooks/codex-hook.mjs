@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AgentHub — Codex PermissionRequest hook (PRD F3)
+// AgentTarmac — Codex PermissionRequest hook (PRD F3)
 //
 // Installed into ~/.codex/hooks.json. Codex runs this in the approval path,
 // before its own guardian/user approval UI. The hook forwards the request to
@@ -62,11 +62,11 @@ function verdict(behavior, message) {
 }
 
 function allow(reason) {
-  verdict("allow", reason || "AgentHub: allowed");
+  verdict("allow", reason || "AgentTarmac: allowed");
 }
 
 function deny(reason) {
-  const msg = typeof reason === "string" && reason.length ? reason : "AgentHub: denied";
+  const msg = typeof reason === "string" && reason.length ? reason : "AgentTarmac: denied";
   process.stderr.write(msg + "\n");
   verdict("deny", msg);
 }
@@ -78,14 +78,14 @@ try {
   input = JSON.parse(readStdin());
 } catch {
   // Malformed hook input must never break Codex.
-  allow("AgentHub: malformed hook input");
+  allow("AgentTarmac: malformed hook input");
 }
 
 const tool = input.tool_name || "";
 const toolInput = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
 
-if (!tool) allow("AgentHub: no tool in hook input");
-if (LOW_RISK.has(tool)) allow("AgentHub: low-risk tool");
+if (!tool) allow("AgentTarmac: no tool in hook input");
+if (LOW_RISK.has(tool)) allow("AgentTarmac: low-risk tool");
 
 const command = typeof toolInput.command === "string" ? toolInput.command : "";
 
@@ -128,21 +128,21 @@ try {
   });
 } catch (e) {
   clearTimeout(timer);
-  deny(`AgentHub: hub unreachable (${DAEMON}): ${e.message}`);
+  deny(`AgentTarmac: hub unreachable (${DAEMON}): ${e.message}`);
 } finally {
   clearTimeout(timer);
 }
 
 if (!res.ok) {
   const text = await res.text().catch(() => "");
-  deny(`AgentHub: hub intake failed ${res.status} ${text}`);
+  deny(`AgentTarmac: hub intake failed ${res.status} ${text}`);
 }
 
 let decision;
 try {
   decision = await res.json();
 } catch {
-  deny("AgentHub: hub returned an unreadable verdict");
+  deny("AgentTarmac: hub returned an unreadable verdict");
 }
 
 if (decision.outcome === "allowed_once") {
@@ -150,7 +150,7 @@ if (decision.outcome === "allowed_once") {
     ? ` (rule_scope=${decision.rule_scope})`
     : "";
   const via = decision.note ? ` — ${decision.note}` : "";
-  allow(`AgentHub: allowed${scope}${via}`);
+  allow(`AgentTarmac: allowed${scope}${via}`);
 }
 
-deny(`AgentHub: denied${decision.note ? ` — ${decision.note}` : ""}`);
+deny(`AgentTarmac: denied${decision.note ? ` — ${decision.note}` : ""}`);

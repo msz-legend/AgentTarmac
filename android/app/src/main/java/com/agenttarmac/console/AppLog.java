@@ -29,15 +29,15 @@ final class AppLog {
     }
 
     static synchronized void record(Throwable error, String message) {
-        Log.e("AgentHub", message, error);
+        Log.e("AgentTarmac", message, error);
         if (LINES.size() >= MAX_LINES) LINES.removeFirst();
-        LINES.addLast(TS.format(new Date()) + " AgentHub: " + message + " :: " + error);
+        LINES.addLast(TS.format(new Date()) + " AgentTarmac: " + message + " :: " + error);
     }
 
     /** Full export text: header with build/device facts, then the ring. */
     static synchronized String export() {
         StringBuilder sb = new StringBuilder();
-        sb.append("AgentHub phone log\n");
+        sb.append("AgentTarmac phone log\n");
         sb.append("app=").append(BuildConfig.VERSION_NAME)
                 .append(" (").append(BuildConfig.VERSION_CODE).append(")\n");
         sb.append("device=").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)

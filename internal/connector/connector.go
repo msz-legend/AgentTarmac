@@ -1,5 +1,5 @@
 // Package connector bridges a real ACP agent subprocess (JSON-RPC over stdio)
-// to the AgentHub daemon:
+// to the AgentTarmac daemon:
 //
 //	agent → Hub   : notifications (session/update, tool_call, …) are POSTed to
 //	                /acp/frame; agent-initiated requests (session/request_permission)
@@ -420,7 +420,7 @@ func (c *Connector) fsWriteTextFile(ctx context.Context, msg rpcMsg) error {
 		return fail(-32000, "fs/write_text_file: approval gate unavailable: "+err.Error())
 	}
 	if !verdict {
-		return fail(-32000, "fs/write_text_file: denied by AgentHub approval gate")
+		return fail(-32000, "fs/write_text_file: denied by AgentTarmac approval gate")
 	}
 	if err := os.MkdirAll(filepath.Dir(params.Path), 0o755); err != nil {
 		return fail(-32000, "fs/write_text_file: "+err.Error())

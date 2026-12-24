@@ -418,7 +418,7 @@ for (const r of ROWS){ DICT.en[r[0]]=r[1]; DICT.ja[r[0]]=r[2]; }
 for (const k in KV.en){ DICT.en[k]=KV.en[k]; DICT.ja[k]=KV.ja[k]; }
 DICT.en["紧凑布局"]="Compact layout"; DICT.en["舒适布局"]="Comfortable layout";
 DICT.ja["紧凑布局"]="コンパクト表示"; DICT.ja["舒适布局"]="ゆったり表示";
-const ZH_TITLE = "AgentTramac · 放行台";
+const ZH_TITLE = "AgentTarmac · 放行台";
 const LANGS = ["zh-CN","en","ja"];
 let lang = "zh-CN";
 try {
@@ -824,7 +824,7 @@ function friendlyError(err){
   if (code === "terminal_unavailable") return t("该会话当前无法打开终端") + "：" + raw;
   if (code === "fork_not_continuable") return t("分叉副本无法继续") + "：" + raw;
   if (/CLI not found in PATH/i.test(raw)) return t("未找到 CLI：请安装对应 Agent 命令行工具并加入 PATH") + "（" + raw + "）";
-  if (/failed to fetch|networkerror|load failed|err_(connection|network)|network request failed/i.test(raw)) return t("连不上 AgentHub 服务：请确认电脑上的 daemon 正在运行，且手机与电脑网络互通");
+  if (/failed to fetch|networkerror|load failed|err_(connection|network)|network request failed/i.test(raw)) return t("连不上 AgentTarmac 服务：请确认电脑上的 daemon 正在运行，且手机与电脑网络互通");
   // P2-10 ②: name the actual startup flags — the settings page has no
   // webhook entry, so pointing there was a dead end.
   if (/no webhook notifier configured/i.test(raw)) return t("未配置通知通道：请用 -feishu-webhook 或 -wecom-webhook 参数启动 daemon 后重试") + "（README · 通知配置）";
@@ -846,7 +846,7 @@ async function downloadExport(sessionId, format){
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "agenthub-session-" + sessionId + "." + (format === "md" ? "md" : "json");
+    a.download = "agenttarmac-session-" + sessionId + "." + (format === "md" ? "md" : "json");
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast(t("已导出"));
@@ -1080,16 +1080,16 @@ function onEvent(e, replay){
         // Desktop browsers without the bridge just get the in-app toast.
         try {
           const br = window.AgentHubBridge;
-          if (!br) console.log("AgentHub: no bridge, skipping notify");
-          else if (!br.notifyApproval) console.log("AgentHub: bridge lacks notifyApproval");
+          if (!br) console.log("AgentTarmac: no bridge, skipping notify");
+          else if (!br.notifyApproval) console.log("AgentTarmac: bridge lacks notifyApproval");
           else {
-            console.log("AgentHub: calling notifyApproval for " + p.request_id);
+            console.log("AgentTarmac: calling notifyApproval for " + p.request_id);
             br.notifyApproval(JSON.stringify({
               requestId: p.request_id, tool: p.tool || "", risk: p.risk || "",
               command: p.command || "", reason: p.reason || "",
             }));
           }
-        } catch(err){ console.log("AgentHub: notifyApproval failed: " + err); /* bridge hiccups must never break the queue */ }
+        } catch(err){ console.log("AgentTarmac: notifyApproval failed: " + err); /* bridge hiccups must never break the queue */ }
       }
     }
   } else if (e.type === "permission_resolved"){
@@ -2309,7 +2309,7 @@ function maybeNotify(e){
     else if (p.action) bits.push(String(p.action));
     if (p.risk) bits.push("risk:" + p.risk);
     if (short) bits.push(short);
-    const n = new Notification("AgentTramac · " + act, {
+    const n = new Notification("AgentTarmac · " + act, {
       body: bits.join(" · "),
       tag: "agenthub:" + type + ":" + sid + ":" + rid,
       renotify: true,
@@ -2453,7 +2453,7 @@ async function testNotify(){
   const sel = $("#notifyTestChannel");
   const ch = sel ? String(sel.value || "") : "";
   try {
-    const body = {text: "AgentTramac 通知测试"};
+    const body = {text: "AgentTarmac 通知测试"};
     if (ch) body.channel = ch;
     await api("/api/notify/test", {method:"POST", body: JSON.stringify(body)});
     toast(t("通知测试已发送") + (ch ? " · " + t(ch === "feishu" ? "飞书" : "企业微信") : ""));
@@ -3071,8 +3071,8 @@ $("#btnTimelineReset").addEventListener("click", resetEventTimeline);
 $("#btnEventsCsv").addEventListener("click", exportEventsCSV);
 const refreshRuleViews = () => { refreshRules(); refreshApprovalMemory(); refreshApprovals(); };
 $("#btnRulesRefresh").addEventListener("click", refreshRuleViews);
-$("#btnRulesCsv").addEventListener("click", () => downloadApiFile("/api/rules/export" + ruleQuery(), "agenthub-rules.csv"));
-$("#btnMemoryCsv").addEventListener("click", () => downloadApiFile("/api/approval-memory/export" + ruleQuery(), "agenthub-approval-memory.csv"));
+$("#btnRulesCsv").addEventListener("click", () => downloadApiFile("/api/rules/export" + ruleQuery(), "agenttarmac-rules.csv"));
+$("#btnMemoryCsv").addEventListener("click", () => downloadApiFile("/api/approval-memory/export" + ruleQuery(), "agenttarmac-approval-memory.csv"));
 let ruleSearchTimer;
 $("#ruleSearch").addEventListener("input", () => { clearTimeout(ruleSearchTimer); ruleSearchTimer = setTimeout(refreshRuleViews, 250); });
 $("#ruleScopeFilter").addEventListener("change", refreshRuleViews);

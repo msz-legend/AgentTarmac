@@ -17,7 +17,7 @@ import java.io.InputStream;
  */
 final class GalleryQrDecoder {
 
-    private static final String TAG = "AgentHubScan";
+    private static final String TAG = "AgentTarmacScan";
     private static final int MAX_DIMENSION = 2560;
     private static final int DOWNSCALE_RETRY_MIN_SIDE = 640;
 

@@ -1,6 +1,6 @@
-# AgentHub 文档
+# AgentTarmac 文档
 
-AgentHub 是**本地优先的 AI Agent 统一托管与审批网关**。把 Claude Code / Codex / OpenCode / Hermes 等 ACP 代理接入一个本地 Hub：统一任务看板、审批门控（含审批记忆）、审计留痕、通知与归档——数据全程不出本机。
+AgentTarmac 是**本地优先的 AI Agent 统一托管与审批网关**。把 Claude Code / Codex / OpenCode / Hermes 等 ACP 代理接入一个本地 Hub：统一任务看板、审批门控（含审批记忆）、审计留痕、通知与归档——数据全程不出本机。
 
 ## 快速开始
 

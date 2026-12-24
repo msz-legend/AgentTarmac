@@ -49,7 +49,7 @@
             <ImageView
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:contentDescription="AgentHub"
+                android:contentDescription="AgentTarmac"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_brand" />
 
@@ -67,7 +67,7 @@
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
-                    android:text="AgentTramac"
+                    android:text="AgentTarmac"
                     android:textColor="@color/scan_ink"
                     android:textSize="16sp"
                     android:textStyle="bold" />

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="AgentHub — ローカルファーストの AI エージェント承認ゲートウェイ" width="112">
+  <img src="docs/assets/logo.svg" alt="AgentTarmac — ローカルファーストの AI エージェント承認ゲートウェイ" width="112">
 </p>
 
-<h1 align="center">AgentHub</h1>
+<h1 align="center">AgentTarmac</h1>
 
 <p align="center">
   <strong>ローカルファーストの AI エージェント統合ホスティング & 承認ゲートウェイ。</strong><br>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.svg" alt="AgentHub 製品イメージ：ローカル daemon、承認デスク、タスクボード、承認ゲート" width="900">
+  <img src="docs/assets/hero.svg" alt="AgentTarmac 製品イメージ：ローカル daemon、承認デスク、タスクボード、承認ゲート" width="900">
 </p>
 
 <p align="center">
@@ -34,11 +34,11 @@
 
 ---
 
-## なぜ AgentHub なのか？
+## なぜ AgentTarmac なのか？
 
 エージェントは仕事が得意です。コードを読み、ファイルを書き換え、コマンドを実行し、タスクを続行する。問題は——**一体何を変更したのか？ あなたに事前に確認したのか？ 問題が起きた後に追跡できるのか？** ということです。
 
-AgentHub はその答えを 1 つのローカルコンソールにまとめます：
+AgentTarmac はその答えを 1 つのローカルコンソールにまとめます：
 
 - 🛡️ **高危険度の操作は必ず停止**：`rm -rf`、`format`、`reg`、`-EncodedCommand`、パイプ実行、force push などは決して黙って通過しません。
 - 🧠 **承認メモリで邪魔を減らす**：低危険度は受動的に記録、中危険度はまずメモリを参照、高危険度は毎回人間が確認。
@@ -54,33 +54,33 @@ AgentHub はその答えを 1 つのローカルコンソールにまとめま�
 
 ### 1. 承認ゲート：危険な操作は一旦止まる
 
-![AgentHub 承認リスク階層の図](docs/assets/feature-approval.svg)
+![AgentTarmac 承認リスク階層の図](docs/assets/feature-approval.svg)
 
 承認の選択肢：`今回のみ許可` / `このセッション内で許可` / `恒久許可（再確認が必要）` / `今回のみ拒否` / `恒久拒否（再確認が必要）`。恒久的な決定は `approval_memory` に書き込まれ、`(agent_kind, tool, command_pattern)` ごとに分離されます。コンソールから照会・編集・フィルタ・書き出し・取り消しが可能です。
 
-![AgentHub の承認デスク。高危険度の承認カードと操作を表示](docs/assets/console-approval.png)
+![AgentTarmac の承認デスク。高危険度の承認カードと操作を表示](docs/assets/console-approval.png)
 
 ### 2. タスクボード：dispatch・一時停止・続行をまとめて
 
-![AgentHub タスクボードの図](docs/assets/feature-board.svg)
+![AgentTarmac タスクボードの図](docs/assets/feature-board.svg)
 
 dispatch 時に作業ディレクトリを選び、最近のパスを再利用し、dispatch を一時停止して再開まで待機キューに入れられます。タスク状態・エラー理由・セッションの関連付けが同じ行で分かります。
 
-![AgentHub のタスクボード。タスク一覧、dispatch フォーム、一時停止状態を表示](docs/assets/console-board.png)
+![AgentTarmac のタスクボード。タスク一覧、dispatch フォーム、一時停止状態を表示](docs/assets/console-board.png)
 
 ### 3. セッションセンター：すべての文脈はローカルに
 
 セッション一覧は状態ごとに集約され、詳細展開・続行・フォーク続行・JSON / Markdown アーカイブ書き出しに対応しています。応答不明と管理対象セッションは明確にラベル表示されます。
 
-![AgentHub のセッションセンター。セッション一覧と詳細を表示](docs/assets/console-sessions.png)
+![AgentTarmac のセッションセンター。セッション一覧と詳細を表示](docs/assets/console-sessions.png)
 
 ### 4. 通知と監査：終わったら知らせ、やったら記録
 
 デスクトップ通知、Service Worker プッシュ、Feishu ボット、WeCom（企業微信）AI ボット / グループボットに対応し、通知ポリシーは共通です。高危険度の承認とセッション失敗は即時プッシュ、タスク完了はオン/オフ可能、30 秒のサイレントウィンドウ、24 時間の重複排除。すべての決定は `approval_history` に入り、条件検索と書き出しが可能です。
 
-![AgentHub のローカルファースト構成図：daemon、ACP エージェント、SQLite、監査記録](docs/assets/feature-local.svg)
+![AgentTarmac のローカルファースト構成図：daemon、ACP エージェント、SQLite、監査記録](docs/assets/feature-local.svg)
 
-![AgentHub の設定ページ。通知チャネル、保持期間、セキュアなログイン状態を表示](docs/assets/console-settings.png)
+![AgentTarmac の設定ページ。通知チャネル、保持期間、セキュアなログイン状態を表示](docs/assets/console-settings.png)
 
 ### 5. スマホペアリング：QR をスキャンして同じ当直室へ
 

@@ -22,7 +22,7 @@
       modeBadge.textContent = "当前：远程 Hub " + String(notice.hubID).slice(0, 8) + "…";
       modeBadge.title = String(notice.hubID);
     } else if (notice.mode === "local") {
-      modeBadge.textContent = "当前：本机 AgentHub";
+      modeBadge.textContent = "当前：本机 AgentTarmac";
       modeBadge.title = "";
     } else {
       modeBadge.textContent = "当前：未连接远程 Hub";
@@ -79,7 +79,7 @@
 
   localBtn.addEventListener("click", async () => {
     if (busy) return;
-    setBusy(true, "正在启动本机 AgentHub…");
+    setBusy(true, "正在启动本机 AgentTarmac…");
     showBanner("info", "正在清除远程配对并启动本机 daemon…");
     let result;
     try {

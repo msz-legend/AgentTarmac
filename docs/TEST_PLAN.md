@@ -182,7 +182,7 @@ go run ./cmd/agenthub-connect -token <t> node /tmp/fake-agent.mjs
 | TC-F3-003 | ②规则随 session 失效 | P0 | 自动 | TC-F3-002 后 | 结束该 session；新 session 触发同类调用 | 新 session 不自动放行（session 作用域规则不跨会话），走人工 |
 | TC-F3-004 | ③放行 Always→持久规则 | P0 | 自动 | pending 请求 | 决策 `allow_always`（两次点击确认） → 新 session 触发同类 | 自动放行 `decided_by:"policy"`；`GET /api/rules` 可见持久规则 |
 | TC-F3-005 | ④拒绝+复验 note | P0 | 自动 | pending 请求 | 决策 `reject_once` + `note:"生产库勿动"` | agent 收拒绝；事件 `{outcome:"rejected", rule_scope:"none"}`；approval_history 与 resolved 事件均含 note 原文 |
-| TC-F3-006 | 拒绝→hook 侧 exit 2 | P0 | 实机 | hub-hook 已 install，daemon 起服 | 触发 shell 高危，人在控制台拒绝，观察 hook 进程退出码 | hook exit 2（fail-closed 信号）；stderr 含 "AgentHub: denied"（+note） |
+| TC-F3-006 | 拒绝→hook 侧 exit 2 | P0 | 实机 | hub-hook 已 install，daemon 起服 | 触发 shell 高危，人在控制台拒绝，观察 hook 进程退出码 | hook exit 2（fail-closed 信号）；stderr 含 "AgentTarmac: denied"（+note） |
 | TC-F3-007 | cancel/unavailable 词汇 | P1 | 自动 | pending 请求 | 超时路径（mock 2min 到期）/会话死亡 | `outcome:"unavailable"` + `decided_by:"timeout"`；词表不出格（EVENT_MODEL v0.2 §3） |
 
 #### 7.1.2 永久判决二次确认（决策B × D16 选项3）

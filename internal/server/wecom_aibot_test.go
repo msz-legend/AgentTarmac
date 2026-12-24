@@ -93,7 +93,7 @@ func TestWecomAibotPostHappyPath(t *testing.T) {
 	mock := &aibotMock{t: t, subCode: 0, sendCode: 0, noise: true}
 	_, wsURL := newAibotMockServer(t, mock)
 	tr := NewWecomAibotTransport(aibotTestConfig(wsURL))
-	if err := tr.Post(context.Background(), "AgentHub 通知测试：企微通道正常。"); err != nil {
+	if err := tr.Post(context.Background(), "AgentTarmac 通知测试：企微通道正常。"); err != nil {
 		t.Fatalf("Post: %v", err)
 	}
 	if len(mock.frames) != 2 {
@@ -127,7 +127,7 @@ func TestWecomAibotPostHappyPath(t *testing.T) {
 		t.Errorf("msgtype = %v", sendBody["msgtype"])
 	}
 	md, _ := sendBody["markdown"].(map[string]any)
-	if md["content"] != "AgentHub 通知测试：企微通道正常。" {
+	if md["content"] != "AgentTarmac 通知测试：企微通道正常。" {
 		t.Errorf("markdown.content = %v", md["content"])
 	}
 	sendHeaders, _ := send["headers"].(map[string]any)

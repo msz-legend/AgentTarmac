@@ -230,13 +230,13 @@ async function verifyRemoteProfile(profile) {
   return { ok: false, error: "无法连接这个 Hub：" + failures.join("；") };
 }
 
-// 只用来确认入口拿到的是 AgentHub 控制台（relay 无在线 hub 时返回 502）。
+// 只用来确认入口拿到的是 AgentTarmac 控制台（relay 无在线 hub 时返回 502）。
 async function probeConsoleEntry(url) {
   const res = await fetchWithTimeout(url, { method: "GET" }, 5000);
   const text = await res.text();
   if (!res.ok) throw new Error("HTTP " + res.status);
-  if (!text.includes("AgentTram") || !text.includes("slConn")) {
-    throw new Error("入口返回的不是 AgentHub 控制台");
+  if (!text.includes("AgentTarmac") || !text.includes("slConn")) {
+    throw new Error("入口返回的不是 AgentTarmac 控制台");
   }
 }
 

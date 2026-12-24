@@ -1,6 +1,6 @@
 # Vibe-coding 优化项追踪（26 项）
 
-> 来源：2026-12-23 以重度 vibe coding 用户身份试用 AgentHub 后提出的 26 条优化项。
+> 来源：2026-12-23 以重度 vibe coding 用户身份试用 AgentTarmac 后提出的 26 条优化项。
 > 目标：全部开发 + 自测。流程：vibe-dev-pipeline（Gate 1 边界与验收 → Gate 2 方案 → 分片构建 → 冻结 → 验证）。
 
 ## Gate 1 · 边界与验收

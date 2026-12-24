@@ -1,4 +1,4 @@
-// Command agenthubd runs the AgentHub daemon: it hosts the ACP bridge on
+// Command agenthubd runs the AgentTarmac daemon: it hosts the ACP bridge on
 // 127.0.0.1:8799 (Bearer auth), registers the Claude Code and Codex runtime
 // adapters, serves the embedded Web console and owns the SQLite store
 // (WAL, retention per decision G).
@@ -95,7 +95,7 @@ func main() {
 	} else {
 		logger.Printf("Web console bootstrap code (one-time): %s", srv.BootstrapCode())
 	}
-	logger.Printf("AgentHub build %s (commit %s, built %s)", buildinfo.Display(), buildinfo.Commit, buildinfo.BuildTime)
+	logger.Printf("AgentTarmac build %s (commit %s, built %s)", buildinfo.Display(), buildinfo.Commit, buildinfo.BuildTime)
 	srv.SetRetention(parseDays(*retentionDays))
 	// Phone thin-client pairing (P1): stable hubID + long-lived pairing secret
 	// persisted in <data>. The relay URL's hub id is normalized to this stable
@@ -306,7 +306,7 @@ func main() {
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 
-	logger.Printf("AgentHub daemon listening on http://%s (agent kinds: %v)", srv.Addr(), bridge.AgentKinds())
+	logger.Printf("AgentTarmac daemon listening on http://%s (agent kinds: %v)", srv.Addr(), bridge.AgentKinds())
 	logger.Printf("Web console: http://%s/", srv.Addr())
 	logger.Printf("API token: %s", tokenHint(*token, *data))
 

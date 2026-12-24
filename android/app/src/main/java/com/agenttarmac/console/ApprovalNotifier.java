@@ -72,7 +72,7 @@ final class ApprovalNotifier {
                 ? "Agent 请求权限审批，点击进入放行台"
                 : (risk.isEmpty() ? reason : risk + " · " + reason);
         NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_fg)
+                .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(
@@ -111,7 +111,7 @@ final class ApprovalNotifier {
 
         String body = question.isEmpty() ? "Agent 需要澄清，点击查看问题" : question;
         NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_fg)
+                .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("需要澄清")
                 .setContentText(body)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
@@ -154,7 +154,7 @@ final class ApprovalNotifier {
                 ? (agentKind.isEmpty() ? "Agent 会话已结束" : agentKind)
                 : summary;
         NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_fg)
+                .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body))

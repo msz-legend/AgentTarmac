@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">AgentHub 标志 · 汇流过闸 Merge Gate</title>
+  <desc id="desc">青、琥珀、紫三股 Agent 流汇成一条主干，穿过带对勾的琥珀闸门（统一审批），化作一串向右渐隐的圆点（实时事件与审计留痕）。</desc>
+  <defs>
+    <linearGradient id="bg-p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c231b"/><stop offset="1" stop-color="#14100d"/></linearGradient>
+    <clipPath id="sq-p"><rect width="256" height="256" rx="56"/></clipPath>
+    <radialGradient id="glow-p" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#e0a458" stop-opacity="0.26"/><stop offset="1" stop-color="#e0a458" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g clip-path="url(#sq-p)">
+    <rect width="256" height="256" fill="url(#bg-p)"/>
+    <ellipse cx="142" cy="128" rx="86" ry="96" fill="url(#glow-p)"/>
+    <path d="M -16 44 C 36 44 52 106 84 122" fill="none" stroke="#57b2a6" stroke-width="11" stroke-linecap="round"/>
+    <path d="M -16 128 L 82 128" fill="none" stroke="#e0a458" stroke-width="11" stroke-linecap="round"/>
+    <path d="M -16 212 C 36 212 52 150 84 134" fill="none" stroke="#9b86d9" stroke-width="11" stroke-linecap="round"/>
+    <path d="M 80 128 L 122 128" stroke="#e0a458" stroke-width="13" stroke-linecap="round"/>
+    <rect x="110" y="58" width="64" height="140" rx="32" fill="#e0a458"/>
+    <path d="M 124 130 L 137 145 L 162 113" fill="none" stroke="#1c1714" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="198" cy="128" r="5.6" fill="#e0a458" opacity="1"/>
+    <circle cx="214" cy="128" r="5" fill="#e0a458" opacity="0.85"/>
+    <circle cx="228" cy="128" r="4.4" fill="#e0a458" opacity="0.68"/>
+    <circle cx="240" cy="128" r="3.8" fill="#e0a458" opacity="0.5"/>
+    <circle cx="250" cy="128" r="3.2" fill="#e0a458" opacity="0.34"/>
+  </g>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="54.5" fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="3"/>
+</svg>

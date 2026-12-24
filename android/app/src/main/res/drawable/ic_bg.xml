@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标背景层：与 docs/assets/logo.svg 的深色纵向渐变一致（#2c231b -> #14100d）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#2c231b"
+        android:endColor="#14100d"
+        android:type="linear" />
+</shape>

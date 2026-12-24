@@ -46,17 +46,12 @@
                 android:layout_width="12dp"
                 android:layout_height="1dp" />
 
-            <TextView
+            <ImageView
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:background="@drawable/bg_scan_brand"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="A"
-                android:textColor="@color/scan_bg"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:contentDescription="AgentHub"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_brand" />
 
             <View
                 android:layout_width="10dp"

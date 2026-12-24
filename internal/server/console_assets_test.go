@@ -73,6 +73,36 @@ func TestConsoleAssetsServed(t *testing.T) {
 	}
 }
 
+// The brand mark (Merge Gate logo) is referenced with a relative URL: under the
+// relay the console is served at /<hubID>/, so a root-absolute /favicon.ico
+// would be requested from the relay origin and fail with an offline-hub 502
+// (seen on the Android WebView, which then rendered a broken <img>).
+func TestBrandMarkSurvivesRelayPrefix(t *testing.T) {
+	ts, _, _ := newTestDaemon(t)
+
+	resp, body := getBody(t, ts.URL+"/favicon.ico", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "image/svg+xml") {
+		t.Fatalf("favicon.ico = %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(body, "汇流过闸") || strings.Contains(body, ">A</text>") {
+		t.Fatal("favicon.ico does not serve the Merge Gate brand mark")
+	}
+	if resp.Header.Get("Cache-Control") == "" {
+		t.Fatal("favicon.ico has no Cache-Control")
+	}
+
+	resp, html := getBody(t, ts.URL+"/", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / = %d", resp.StatusCode)
+	}
+	if !strings.Contains(html, `href="favicon.ico"`) || !strings.Contains(html, `src="favicon.ico"`) {
+		t.Fatal("brand mark refs must stay relative so relay /<hubID>/ serves them")
+	}
+	if strings.Contains(html, `"/favicon.ico"`) {
+		t.Fatal("index.html still references the brand mark with a root-absolute path")
+	}
+}
+
 // #1 hot update: in dev mode the sources are read from disk on every request
 // and the asset hash the page polls changes as soon as a file is edited.
 func TestDevConsoleHotUpdate(t *testing.T) {

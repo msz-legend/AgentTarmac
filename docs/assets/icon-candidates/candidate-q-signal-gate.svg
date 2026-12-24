@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="t-q d-q">
+<defs>
+<linearGradient id="bg-q" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c231b"/><stop offset="1" stop-color="#14100d"/></linearGradient>
+<clipPath id="sq-q"><rect width="256" height="256" rx="56"/></clipPath>
+<radialGradient id="glow-q" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#e0a458" stop-opacity="0.18"/><stop offset="1" stop-color="#e0a458" stop-opacity="0"/></radialGradient>
+</defs>
+<g clip-path="url(#sq-q)">
+<rect width="256" height="256" fill="url(#bg-q)"/>
+
+<ellipse cx="128" cy="128" rx="100" ry="112" fill="url(#glow-q)"/>
+<rect x="84" y="28" width="88" height="200" rx="44" fill="#241c16" stroke="#ece4da" stroke-opacity="0.14" stroke-width="3"/>
+<circle cx="128" cy="128" r="44" fill="#e0a458" opacity="0.16"/>
+<circle cx="128" cy="78" r="24" fill="#59362f"/>
+<circle cx="128" cy="128" r="24" fill="#e0a458"/>
+<circle cx="128" cy="178" r="24" fill="#344c44"/>
+<circle cx="120" cy="70" r="7" fill="#ffffff" opacity="0.1"/>
+<circle cx="119" cy="119" r="8" fill="#ffffff" opacity="0.24"/>
+<circle cx="120" cy="170" r="7" fill="#ffffff" opacity="0.08"/>
+
+</g>
+<rect x="1.5" y="1.5" width="253" height="253" rx="54.5" fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="3"/>
+</svg>

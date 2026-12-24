@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  应用内小尺寸品牌标（扫码页头 32dp/30dp）：圆角深色底板 + 汇流过闸 Merge Gate 标志，
+  即 docs/assets/logo.svg 按 32px 栅格化（比例 0.125）。不要在状态栏小图标里用它，那里用单色 ic_stat。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+
+    <!-- 圆角方形底板 -->
+    <path
+        android:pathData="M7,0 L25,0 A7,7 0 0 1 32,7 L32,25 A7,7 0 0 1 25,32 L7,32 A7,7 0 0 1 0,25 L0,7 A7,7 0 0 1 7,0 Z"
+        android:fillColor="#1c1714" />
+    <path
+        android:pathData="M7,0.5 L25,0.5 A6.5,6.5 0 0 1 31.5,7 L31.5,25 A6.5,6.5 0 0 1 25,31.5 L7,31.5 A6.5,6.5 0 0 1 0.5,25 L0.5,7 A6.5,6.5 0 0 1 7,0.5 Z"
+        android:strokeColor="#ffffff"
+        android:strokeWidth="1"
+        android:strokeAlpha="0.06"
+        android:fillColor="#00000000" />
+
+    <!-- 三股流 + 主干 -->
+    <path
+        android:pathData="M1.5,5.5 C4,5.5 5.5,11.5 10.5,15.25"
+        android:strokeColor="#57b2a6"
+        android:strokeWidth="1.375"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M1.5,16 L10.25,16"
+        android:strokeColor="#e0a458"
+        android:strokeWidth="1.375"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M1.5,26.5 C4,26.5 5.5,20.5 10.5,16.75"
+        android:strokeColor="#9b86d9"
+        android:strokeWidth="1.375"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M10,16 L15.25,16"
+        android:strokeColor="#e0a458"
+        android:strokeWidth="1.625"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- 闸门 + 对勾 -->
+    <path
+        android:pathData="M17.75,7.25 A4,4 0 0 1 21.75,11.25 L21.75,20.75 A4,4 0 0 1 13.75,20.75 L13.75,11.25 A4,4 0 0 1 17.75,7.25 Z"
+        android:fillColor="#e0a458" />
+    <path
+        android:pathData="M15.5,16.25 L17.125,18.125 L20.25,14.125"
+        android:strokeColor="#1c1714"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- 圆点 -->
+    <path android:pathData="M24.75,16 m-0.7,0 a0.7,0.7 0 1 1 1.4,0 a0.7,0.7 0 1 1 -1.4,0" android:fillColor="#e0a458" />
+    <path android:pathData="M26.75,16 m-0.625,0 a0.625,0.625 0 1 1 1.25,0 a0.625,0.625 0 1 1 -1.25,0" android:fillColor="#e0a458" android:fillAlpha="0.85" />
+    <path android:pathData="M28.5,16 m-0.55,0 a0.55,0.55 0 1 1 1.1,0 a0.55,0.55 0 1 1 -1.1,0" android:fillColor="#e0a458" android:fillAlpha="0.68" />
+    <path android:pathData="M30,16 m-0.475,0 a0.475,0.475 0 1 1 0.95,0 a0.475,0.475 0 1 1 -0.95,0" android:fillColor="#e0a458" android:fillAlpha="0.5" />
+    <path android:pathData="M31.25,16 m-0.4,0 a0.4,0.4 0 1 1 0.8,0 a0.4,0.4 0 1 1 -0.8,0" android:fillColor="#e0a458" android:fillAlpha="0.34" />
+</vector>

@@ -1,17 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 简单Glyph：暖色圆点向右上的道路/汇合示意（与控制台配色一致）。 -->
+<!--
+  AgentHub「汇流过闸 Merge Gate」标志的前景层。
+  由 docs/assets/logo.svg（256 viewBox）整体缩放 0.25 并居中到 108dp 自适应画布：
+  多股 Agent 流（青/琥珀/紫）汇入主干 -> 穿过带对勾的琥珀闸门 -> 化作一串圆点（事件/审计留痕）。
+  图形只占中间约 66dp 安全区，圆形/方形/水滴形启动器遮罩都不会切到核心图形。
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- 三股流汇入主干 -->
     <path
-        android:fillColor="#e0a458"
-        android:pathData="M54,54m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+        android:pathData="M18,33 C31,33 35,48.5 43,52.5"
+        android:strokeColor="#57b2a6"
+        android:strokeWidth="2.75"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
     <path
-        android:fillColor="#1c1714"
-        android:pathData="M44,66L54,38L64,66L59.5,66L54,49L48.5,66Z" />
+        android:pathData="M18,54 L42.5,54"
+        android:strokeColor="#e0a458"
+        android:strokeWidth="2.75"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
     <path
-        android:fillColor="#1c1714"
-        android:pathData="M50,60L58,60L58,63L50,63Z" />
+        android:pathData="M18,75 C31,75 35,59.5 43,55.5"
+        android:strokeColor="#9b86d9"
+        android:strokeWidth="2.75"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- 主干 + 闸门（竖胶囊）+ 对勾 -->
+    <path
+        android:pathData="M42,54 L52.5,54"
+        android:strokeColor="#e0a458"
+        android:strokeWidth="3.25"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M57.5,36.5 A8,8 0 0 1 65.5,44.5 L65.5,63.5 A8,8 0 0 1 49.5,63.5 L49.5,44.5 A8,8 0 0 1 57.5,36.5 Z"
+        android:fillColor="#e0a458" />
+    <path
+        android:pathData="M53,54.5 L56.25,58.25 L62.5,50.25"
+        android:strokeColor="#1c1714"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- 向右渐隐的圆点：实时事件 / 审计留痕 -->
+    <path android:pathData="M71.5,54 m-1.4,0 a1.4,1.4 0 1 1 2.8,0 a1.4,1.4 0 1 1 -2.8,0" android:fillColor="#e0a458" />
+    <path android:pathData="M75.5,54 m-1.25,0 a1.25,1.25 0 1 1 2.5,0 a1.25,1.25 0 1 1 -2.5,0" android:fillColor="#e0a458" android:fillAlpha="0.85" />
+    <path android:pathData="M79,54 m-1.1,0 a1.1,1.1 0 1 1 2.2,0 a1.1,1.1 0 1 1 -2.2,0" android:fillColor="#e0a458" android:fillAlpha="0.68" />
+    <path android:pathData="M82,54 m-0.95,0 a0.95,0.95 0 1 1 1.9,0 a0.95,0.95 0 1 1 -1.9,0" android:fillColor="#e0a458" android:fillAlpha="0.5" />
+    <path android:pathData="M84.5,54 m-0.8,0 a0.8,0.8 0 1 1 1.6,0 a0.8,0.8 0 1 1 -1.6,0" android:fillColor="#e0a458" android:fillAlpha="0.34" />
 </vector>

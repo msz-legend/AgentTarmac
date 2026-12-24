@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="t-c d-c">
+<defs>
+<linearGradient id="bg-c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b231c"/><stop offset="1" stop-color="#15110e"/></linearGradient>
+<clipPath id="clip-c"><rect width="256" height="256" rx="56"/></clipPath>
+<linearGradient id="skyC" x1="0" y1="28" x2="0" y2="160" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3d2e21"/><stop offset="0.65" stop-color="#4a3320"/><stop offset="1" stop-color="#6b4526"/></linearGradient>
+<linearGradient id="sunC" x1="0" y1="114" x2="0" y2="160" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f7cd8a"/><stop offset="1" stop-color="#e0a458"/></linearGradient>
+<clipPath id="badgeC"><circle cx="128" cy="128" r="96"/></clipPath>
+</defs>
+<g clip-path="url(#clip-c)">
+<rect width="256" height="256" fill="url(#bg-c)"/>
+
+<circle cx="128" cy="128" r="100" fill="#201811" stroke="#e0a458" stroke-width="8"/>
+<g clip-path="url(#badgeC)">
+<rect x="28" y="28" width="200" height="200" fill="url(#skyC)"/>
+<circle cx="128" cy="160" r="46" fill="url(#sunC)"/>
+<rect x="28" y="160" width="200" height="78" fill="#251d16"/>
+<path d="M 118 160 L 138 160 L 202 238 L 54 238 Z" fill="#372c21"/>
+<path d="M 121 163 L 66 230" stroke="#ece4da" stroke-opacity="0.5" stroke-width="2.5" fill="none"/>
+<path d="M 135 163 L 190 230" stroke="#ece4da" stroke-opacity="0.5" stroke-width="2.5" fill="none"/>
+<g fill="#ece4da">
+<rect x="126.5" y="164" width="3" height="6" rx="1.5"/>
+<rect x="125.5" y="175" width="5" height="9" rx="2.5"/>
+<rect x="124.5" y="189" width="7" height="12" rx="3.5"/>
+<rect x="123" y="206" width="10" height="15" rx="5"/>
+</g>
+<rect x="52.8" y="176.24" width="5.76" height="11.52" rx="2.88" fill="#e0a458"/><rect x="97.44" y="176.24" width="5.76" height="11.52" rx="2.88" fill="#e0a458"/><rect x="76.46" y="159.92" width="3.07" height="7.68" rx="1.54" fill="#e0a458"/><circle cx="78" cy="156.08" r="3.84" fill="#ece4da"/><rect x="57.84" y="167.12" width="40.32" height="29.76" rx="9.6" fill="#e0a458"/><circle cx="69.6" cy="180.56" r="3.74" fill="#1c1714"/><circle cx="86.4" cy="180.56" r="3.74" fill="#1c1714"/><circle cx="70.8" cy="179.36" r="0.97" fill="#e0a458"/><circle cx="87.6" cy="179.36" r="0.97" fill="#e0a458"/><rect x="73.44" y="189.2" width="9.12" height="2.64" rx="1.32" fill="#1c1714"/>
+<rect x="152.8" y="176.24" width="5.76" height="11.52" rx="2.88" fill="#e0a458"/><rect x="197.44" y="176.24" width="5.76" height="11.52" rx="2.88" fill="#e0a458"/><rect x="176.46" y="159.92" width="3.07" height="7.68" rx="1.54" fill="#e0a458"/><circle cx="178" cy="156.08" r="3.84" fill="#ece4da"/><rect x="157.84" y="167.12" width="40.32" height="29.76" rx="9.6" fill="#e0a458"/><circle cx="169.6" cy="180.56" r="3.74" fill="#1c1714"/><circle cx="186.4" cy="180.56" r="3.74" fill="#1c1714"/><circle cx="170.8" cy="179.36" r="0.97" fill="#e0a458"/><circle cx="187.6" cy="179.36" r="0.97" fill="#e0a458"/><rect x="173.44" y="189.2" width="9.12" height="2.64" rx="1.32" fill="#1c1714"/>
+<rect x="95.45" y="166.56" width="7.44" height="14.88" rx="3.72" fill="#ece4da"/><rect x="153.11" y="166.56" width="7.44" height="14.88" rx="3.72" fill="#ece4da"/><rect x="126.02" y="145.48" width="3.97" height="9.92" rx="1.98" fill="#ece4da"/><circle cx="128" cy="140.52" r="4.96" fill="#e0a458"/><rect x="101.96" y="154.78" width="52.08" height="38.44" rx="12.4" fill="#ece4da"/><circle cx="117.15" cy="172.14" r="4.84" fill="#1c1714"/><circle cx="138.85" cy="172.14" r="4.84" fill="#1c1714"/><circle cx="118.7" cy="170.59" r="1.26" fill="#ece4da"/><circle cx="140.4" cy="170.59" r="1.26" fill="#ece4da"/><rect x="122.11" y="183.3" width="11.78" height="3.41" rx="1.71" fill="#1c1714"/>
+</g>
+<circle cx="128" cy="128" r="92.5" fill="none" stroke="#ece4da" stroke-opacity="0.16" stroke-width="1.5"/>
+
+</g>
+<rect x="1.5" y="1.5" width="253" height="253" rx="54.5" fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="3"/>
+</svg>

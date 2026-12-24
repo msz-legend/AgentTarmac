@@ -78,7 +78,7 @@ npm run dist
 打包配置要点（`package.json` 的 `build` 字段）：
 
 - `extraResources` 内嵌 `bin\agenthubd.exe` / `bin\agenthub-connect.exe` 与 `icon.ico`，因此安装后无需预装 daemon；
-- `win.icon` = `icon.ico`（256×256，暖色圆角板 + Agent 节点连线）；
+- `win.icon` = `icon.ico`（16–256 多尺寸 ICO，深色圆角板 + AgentHub「汇流过闸」标志）；
 - `nsis.oneClick: false` + `allowToChangeInstallationDirectory: true`，用户可选安装目录；
 - 未配置代码签名证书 → 安装包不签名（electron-builder 会提示 `signing is skipped`），安装时可能有 SmartScreen 提示。
 

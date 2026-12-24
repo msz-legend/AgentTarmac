@@ -46,6 +46,7 @@ AgentHub 把这些答案收进一个本地控制台：
 - 📡 **实时事件流**：判决、通知、规则变更通过 WebSocket 推送；
 - 🔒 **数据不出本机**：默认只监听 `127.0.0.1:8799`，SQLite WAL 存储，长期 Token 不注入 HTML；
 - 🤖 **多 Agent 接入**：Claude Code / Codex / opencode / hermes 通过 ACP 连接器汇入同一套门控。
+- 📱 **手机扫码即连**：Android App 扫二维码完成配对，局域网直连或经自建 relay 中继，出门在外也能看住家里的 Agent。
 
 它更像给本机 Agent 装了一个「带刹车的值班室」：Agent 继续跑，你来决定什么时候踩油门。
 
@@ -80,6 +81,10 @@ AgentHub 把这些答案收进一个本地控制台：
 ![AgentHub 本地优先架构示意图，展示 daemon、ACP 代理、SQLite 与审计留痕](docs/assets/feature-local.svg)
 
 ![AgentHub 设置页真实界面，展示通知通道、会话保留期与安全登录状态](docs/assets/console-settings.png)
+
+### 5. 手机配对：扫码接进同一个值班室
+
+手机装 Android App（`android/` 源码构建或 Releases 下载 APK），扫 daemon 签发的配对二维码即可接入控制台。二维码内含稳定 `hubID` 与长寿命配对 secret，入口可以是局域网直连地址，也可以是自建 relay 中继地址——出门在外也能连回家里的 daemon。配对 secret 在手机端保存在 Android Keystore、桌面端经系统凭据库加密，不落明文；控制台执行「重新绑定」即轮转 secret，旧设备立即失效；扫到无效二维码也不会覆盖手机上已保存的可用配对。
 
 ## 快速开始
 
@@ -169,6 +174,24 @@ $env:AGENTHUB_TOKEN = '<daemon token>'
 
 见 [`desktop/README.md`](desktop/README.md)：`npm install && npm start` 自动拉起 daemon，并用一次性 bootstrap code（或已有 daemon Token）自动兑换浏览器短时会话；无需手工粘贴长期 Token。
 
+### 手机接入（Android App）
+
+```powershell
+# 1. 构建手机端（android/ 目录，需 Android SDK 与 Gradle）
+gradle :app:assembleRelease
+
+# 2. 可选：自建 relay 中继（生产环境须 TLS；开发可用 -insecure 明文）
+go build -o agenthub-relay.exe ./cmd/agenthub-relay
+.\agenthub-relay.exe -addr :18888 -token <relay-token> -insecure
+
+# 3. daemon 外拨注册到 relay（默认关闭；URL 里的 hub id 与 daemon 身份自动对齐）
+.\agenthubd.exe -relay "ws://<relay-host>:18888/relay/hub/<hubID>?token=<relay-token>"
+
+# 4. 手机 App 扫控制台「扫码配对」的二维码，选择直连或 relay 入口
+```
+
+手机端不持有长期 daemon Token：配对成功换取独立的配对 secret 与短时会话；secret 只在控制台轮转，重绑后旧 secret 返回 401（rebound）。
+
 ## 审批模型（决策 B/C）
 
 | 风险 | 行为 |
@@ -185,6 +208,8 @@ $env:AGENTHUB_TOKEN = '<daemon token>'
 |------|------|
 | `GET /healthz` | 存活探针（免鉴权） |
 | `POST /api/auth/session` · `POST /api/auth/refresh` · `POST /api/auth/logout` | 一次性 bootstrap code 兑换会话 / 轮转会话 / 退出登录 |
+| `GET /api/pairing/qr` · `POST /api/auth/pair` · `POST /api/pairing/rebind` | 手机配对二维码 / 配对 secret 兑换会话 / 轮转 secret（旧设备立即失效） |
+| `GET /openapi.json` | 全量 OpenAPI 3.1 接口描述（`scripts/gen-openapi.mjs` 生成，测试保证与路由零漂移） |
 | `GET /` + `/ws` | Web 控制台 / 实时事件流（WS 支持 `lastSeq` 增量回放） |
 | `POST /acp/frame` | 入站 ACP 帧 `{agentKind, method, params}` |
 | `POST /api/agent-requests` → `POST /api/agent-requests/{id}/response` | Hub→agent 命令总线（连接器消费） |
@@ -218,6 +243,9 @@ cmd/agenthub-connect   stdio↔daemon 连接器（桥接真实 ACP agent）
 internal/acpclient     BaseAdapter（Claude Code / Codex）+ 审批门控 + SQLite 状态
 internal/server        Bridge（适配器注册/帧分发/WS 广播）+ Web + 飞书 / 企微 + fsbrowser
 internal/connector     JSON-RPC over stdio 协议层（含进程内假 agent 集成测试）
+cmd/agenthub-relay     公网中继：hub 外拨注册，手机经中继入口回连（PRD D8，默认关闭）
+internal/relay         relay 拨号器（hub 端）与中继服务端
+android/               手机瘦客户端：扫码配对、错误恢复壳、审批通知（Android App）
 desktop/preload.js     Electron contextBridge：原生目录选择框（PC 端）
 ```
 
@@ -240,6 +268,13 @@ desktop/preload.js     Electron contextBridge：原生目录选择框（PC 端�
 </details>
 
 <details>
+<summary><b>换手机或怀疑配对泄露怎么办？</b></summary>
+
+在控制台执行「重新绑定」即可轮转配对 secret：旧设备立即失效（401 rebound），新设备用新二维码重新配对；不影响已登录的浏览器会话，也不打断正在执行的任务。
+
+</details>
+
+<details>
 <summary><b>macOS / Linux 能用吗？</b></summary>
 
 代码理论上可跑，但当前只在 Windows 做过首发验证；PTY 内嵌终端等能力目前面向 Windows。未经平台验证前，请按「实验性支持」看待。
@@ -257,9 +292,12 @@ desktop/preload.js     Electron contextBridge：原生目录选择框（PC 端�
 
 ```powershell
 go build ./... && go vet ./... && go test ./...
+node scripts/gen-openapi.mjs          # 路由变更后重新生成 /openapi.json
+gradle :app:testDebugUnitTest         # 在 android/ 目录：Android 端 JVM 测试
+node qa/fake-phone.mjs pair <hubUrl> <apiToken>   # 无真机模拟手机配对全流程（QA）
 ```
 
-路线图见 [docs/roadmap.md](docs/roadmap.md)，测试方案见 [docs/TEST_PLAN.md](docs/TEST_PLAN.md)。
+文档地图见 [STATUS.md](STATUS.md)；路线图见 [docs/roadmap.md](docs/roadmap.md)；优化跟踪见 [docs/optimization-tracker.md](docs/optimization-tracker.md)；测试方案与自动化覆盖现状见 [docs/TEST_PLAN.md](docs/TEST_PLAN.md)。
 
 ## 许可
 

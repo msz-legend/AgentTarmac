@@ -46,6 +46,7 @@ AgentHub はその答えを 1 つのローカルコンソールにまとめま�
 - 📡 **リアルタイムイベントストリーム**：決定・通知・ルール変更を WebSocket で配信。
 - 🔒 **データは端末の外に出ない**：既定では `127.0.0.1:8799` のみ listen、SQLite WAL 保存、長期トークンを HTML に注入しません。
 - 🤖 **複数エージェントの接続**：Claude Code / Codex / opencode / hermes が ACP コネクタ経由で同じゲートに集約。
+- 📱 **QR スキャンでペアリング**：Android アプリが QR を読み取ってペアリング。LAN 直接接続も自前リレー経由も可能で、外出先からでも自宅のエージェントを見守れます。
 
 これはいわば、マシン上のエージェントのための「ブレーキ付き当直室」です。エージェントは働き続け、アクセルを踏むタイミングはあなたが決めます。
 
@@ -80,6 +81,10 @@ dispatch 時に作業ディレクトリを選び、最近のパスを再利用�
 ![AgentHub のローカルファースト構成図：daemon、ACP エージェント、SQLite、監査記録](docs/assets/feature-local.svg)
 
 ![AgentHub の設定ページ。通知チャネル、保持期間、セキュアなログイン状態を表示](docs/assets/console-settings.png)
+
+### 5. スマホペアリング：QR をスキャンして同じ当直室へ
+
+Android アプリ（`android/` からビルド、または Releases の APK）をインストールし、daemon が発行するペアリング QR をスキャンすればコンソールに接続できます。QR には安定した `hubID` と長寿命のペアリングシークレットが含まれ、エントリは LAN 直接アドレスでも自前リレー経由でも構いません——外出先から自宅の daemon につながります。ペアリングシークレットはスマホ側では Android Keystore、デスクトップ側では OS 資格情報ストアで暗号化され、平文で保存されません。コンソールの「再バインド」でシークレットをローテーションすると旧端末は即時に無効化され、無効な QR をスキャンしてもスマホに保存済みの正常なペアリングは上書きされません。
 
 ## クイックスタート
 
@@ -169,6 +174,24 @@ $env:AGENTHUB_TOKEN = '<daemon token>'
 
 [`desktop/README.md`](desktop/README.md) を参照：`npm install && npm start` で daemon を自動起動し、使い捨てブートストラップコード（または既存の daemon トークン）からブラウザの短命セッションを自動取得します。長期トークンを手で貼り付ける必要はありません。
 
+### スマホ接続（Android アプリ）
+
+```powershell
+# 1. スマホクライアントをビルド（android/ 内、Android SDK と Gradle が必要）
+gradle :app:assembleRelease
+
+# 2. 任意：自前リレー（本番は TLS 必須。開発時は -insecure で平文可）
+go build -o agenthub-relay.exe ./cmd/agenthub-relay
+.\agenthub-relay.exe -addr :18888 -token <relay-token> -insecure
+
+# 3. daemon をリレーへ外接続で登録（既定はオフ。URL 内の hub id は daemon 側で自動的に整合）
+.\agenthubd.exe -relay "ws://<relay-host>:18888/relay/hub/<hubID>?token=<relay-token>"
+
+# 4. スマホアプリでコンソールの「QR ペアリング」をスキャンし、直接またはリレー経由を選択
+```
+
+スマホは長期の daemon トークンを持ちません。ペアリング成功で専用のペアリングシークレットと短命セッションを取得し、シークレットのローテーションはコンソールからのみ実行でき、再バインド後の旧シークレットは 401（rebound）を返します。
+
 ## 承認モデル（決定 B/C）
 
 | リスク | 動作 |
@@ -185,6 +208,8 @@ $env:AGENTHUB_TOKEN = '<daemon token>'
 |----------------|------|
 | `GET /healthz` | 生存確認（認証不要） |
 | `POST /api/auth/session` · `POST /api/auth/refresh` · `POST /api/auth/logout` | 使い捨てブートストラップコード交換 / セッションローテーション / ログアウト |
+| `GET /api/pairing/qr` · `POST /api/auth/pair` · `POST /api/pairing/rebind` | スマホペアリング QR / ペアリングシークレットをセッションへ交換 / シークレットのローテーション（旧端末は即時無効） |
+| `GET /openapi.json` | OpenAPI 3.1 の完全なインターフェース記述（`scripts/gen-openapi.mjs` が生成。テストでルートとの零ドリフトを保証） |
 | `GET /` + `/ws` | Web コンソール / リアルタイムイベントストリーム（WS は `lastSeq` 差分リプレイ対応） |
 | `POST /acp/frame` | 入力 ACP フレーム `{agentKind, method, params}` |
 | `POST /api/agent-requests` → `POST /api/agent-requests/{id}/response` | hub→agent コマンドバス（コネクタが消費） |
@@ -218,6 +243,9 @@ cmd/agenthub-connect   stdio↔daemon コネクタ（実際の ACP エージェ�
 internal/acpclient     BaseAdapter（Claude Code / Codex）+ 承認ゲート + SQLite 状態
 internal/server        Bridge（アダプタ登録/フレーム振り分け/WS 配信）+ Web + Feishu / WeCom + fsbrowser
 internal/connector     stdio 上の JSON-RPC プロトコル層（プロセス内フェイクエージェント統合テスト付き）
+cmd/agenthub-relay     公開リレー：hub が外接続で登録し、スマホはリレーエントリ経由で再接続（PRD D8、既定オフ）
+internal/relay         リレー ダイヤラ（hub 側）とリレーサーバー
+android/               スマホシンクライアント：QR ペアリング、エラー回復シェル、承認通知（Android アプリ）
 desktop/preload.js     Electron contextBridge：ネイティブディレクトリダイアログ（PC 向け）
 ```
 
@@ -240,6 +268,13 @@ desktop/preload.js     Electron contextBridge：ネイティブディレクト�
 </details>
 
 <details>
+<summary><b>機種変更やペアリング漏えいが疑われる場合は？</b></summary>
+
+コンソールの「再バインド」でペアリングシークレットをローテーションできます。旧端末は即時に無効化され（401 rebound）、新しいスマホは新しい QR から再ペアリングします。ログイン済みのブラウザセッションや実行中のタスクには影響しません。
+
+</details>
+
+<details>
 <summary><b>macOS / Linux では使えますか？</b></summary>
 
 コードとしては動作するはずですが、現時点で初リリースの検証は Windows のみです。PTY 埋め込みターミナルなどの機能は現在 Windows 向けです。検証が済むまで他プラットフォームは「実験的サポート」として扱ってください。
@@ -257,9 +292,12 @@ desktop/preload.js     Electron contextBridge：ネイティブディレクト�
 
 ```powershell
 go build ./... && go vet ./... && go test ./...
+node scripts/gen-openapi.mjs          # ルート変更後に /openapi.json を再生成
+gradle :app:testDebugUnitTest         # android/ 内：Android 側の JVM テスト
+node qa/fake-phone.mjs pair <hubUrl> <apiToken>   # 実機なしでスマホペアリング全流れをシミュレート（QA）
 ```
 
-ロードマップは [docs/roadmap.md](docs/roadmap.md)、テスト計画は [docs/TEST_PLAN.md](docs/TEST_PLAN.md) を参照してください。
+ドキュメントマップは [STATUS.md](STATUS.md)、ロードマップは [docs/roadmap.md](docs/roadmap.md)、改善トラッカーは [docs/optimization-tracker.md](docs/optimization-tracker.md)、テスト計画と自動化カバレッジは [docs/TEST_PLAN.md](docs/TEST_PLAN.md) を参照してください。
 
 ## ライセンス
 
